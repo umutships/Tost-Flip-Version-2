@@ -2,13 +2,18 @@ class_name RodentMode
 extends RefCounted
 ## Threat state and rules for the Rodent mode. Presentation stays in scene nodes.
 
-const BIRD_DANGER_Y := 268.0
+const BIRD_DANGER_Y := 330.0
 const BUTTER_HOME_X := 300.0
 const BUTTER_Y := 492.0
+const MOUSE_START_X := 60.0
+const MOUSE_REACH_X := BUTTER_HOME_X - 88.0
+const MOUSE_EXIT_X := -170.0
+const BIRD_ATTACK_CHANCE := 0.35
+const BIRD_CARRY_OFFSET := Vector2(0.0, 40.0)
 
 enum BirdState { PERCHED, SWOOPING, RETURNING }
 
-var bird_home := Vector2(965.0, 102.0)
+var bird_home := Vector2(1010.0, 62.0)
 var bird_position := bird_home
 var bird_state := BirdState.PERCHED
 var bird_has_toast := false
@@ -16,7 +21,10 @@ var mouse_scared_timer := 0.0
 var light_pending_timer := -1.0
 var light_blackout_timer := 0.0
 var roach_progress := 0.0
-var butter_x := BUTTER_HOME_X
+var mouse_x := MOUSE_START_X
+var mouse_active := false
+var mouse_steal_timer := 0.0
+var butter_stolen := false
 var score := 0
 var _round_resolved := false
 
@@ -29,13 +37,17 @@ func start() -> void:
 	light_pending_timer = -1.0
 	light_blackout_timer = 0.0
 	_roach_reset()
-	butter_x = BUTTER_HOME_X
+	mouse_x = MOUSE_START_X
+	mouse_active = false
+	mouse_steal_timer = 0.0
+	butter_stolen = false
 	_round_resolved = false
 
 
 func on_launch() -> bool:
+	mouse_active = not butter_stolen
 	if bird_state == BirdState.PERCHED:
-		_round_resolved = false
+		_round_resolved = randf() >= BIRD_ATTACK_CHANCE
 	if randf() < 0.25 and light_blackout_timer <= 0.0 and light_pending_timer <= 0.0:
 		light_pending_timer = 0.18
 		return true
@@ -54,7 +66,7 @@ func update(delta: float, toast_position: Vector2, toast_airborne: bool) -> Dict
 		events["bird_triggered"] = true
 
 	if bird_state == BirdState.SWOOPING:
-		var to_toast := toast_position - bird_position
+		var to_toast := toast_position - BIRD_CARRY_OFFSET - bird_position
 		var distance := to_toast.length()
 		if distance <= 28.0:
 			bird_has_toast = true
@@ -74,14 +86,20 @@ func update(delta: float, toast_position: Vector2, toast_airborne: bool) -> Dict
 		else:
 			bird_position += to_home / distance * 516.0 * delta
 
-	if mouse_scared_timer > 0.0:
+	if mouse_steal_timer > 0.0:
+		mouse_steal_timer = maxf(0.0, mouse_steal_timer - delta)
+	elif butter_stolen:
+		mouse_x = move_toward(mouse_x, MOUSE_EXIT_X, 240.0 * delta)
+	elif mouse_scared_timer > 0.0:
 		mouse_scared_timer = maxf(0.0, mouse_scared_timer - delta)
-		butter_x = move_toward(butter_x, BUTTER_HOME_X, 180.0 * delta)
-	else:
-		butter_x -= 15.6 * delta
-		if butter_x <= 45.0:
-			butter_x = BUTTER_HOME_X
-			mouse_scared_timer = 2.5
+		mouse_x = move_toward(mouse_x, MOUSE_START_X, 180.0 * delta)
+	elif mouse_active and toast_airborne:
+		mouse_x += 70.0 * delta
+		if mouse_x >= MOUSE_REACH_X:
+			mouse_x = MOUSE_REACH_X
+			mouse_active = false
+			mouse_steal_timer = 0.6
+			butter_stolen = true
 			events["mouse_stole_butter"] = true
 
 	if light_pending_timer > 0.0:
@@ -97,6 +115,14 @@ func update(delta: float, toast_position: Vector2, toast_airborne: bool) -> Dict
 
 	light_blackout_timer = maxf(0.0, light_blackout_timer - delta)
 	return events
+
+
+func restore_butter() -> void:
+	butter_stolen = false
+	mouse_active = false
+	mouse_x = MOUSE_START_X
+	mouse_steal_timer = 0.0
+	mouse_scared_timer = 0.0
 
 
 func record_plain_landing() -> int:

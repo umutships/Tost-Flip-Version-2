@@ -5,6 +5,12 @@ const PlanetScene = preload("res://scenes/space/planet.tscn")
 const CollectibleScene = preload("res://scenes/space/space_collectible.tscn")
 const AsteroidScene = preload("res://scenes/space/asteroid.tscn")
 const PlayerScene = preload("res://scenes/space/space_player.tscn")
+const StumpTexture: Texture2D = preload("res://assets/modes/space/landing/stump_table.png")
+const TreeTexture: Texture2D = preload("res://assets/modes/space/landing/tree.png")
+var _sky_offsets := PackedFloat32Array([0.0, 0.35, 0.65, 1.0])
+var _sky_colors := PackedColorArray([Color(0.063, 0.098, 0.18), Color(0.33, 0.27, 0.52), Color(0.98, 0.76, 0.64), Color(0.6, 0.83, 0.98)])
+const GROUND_Y := 430.0
+const TREES: Array[Vector3] = [Vector3(90, 34, 1.25), Vector3(270, 22, 0.95), Vector3(880, 26, 1.05), Vector3(1060, 36, 1.3), Vector3(420, 14, 0.7), Vector3(740, 16, 0.75)]
 const PLANET_TEXTURES := {
 	"moon": "res://assets/modes/space/planets/01_ay.png",
 	"mars": "res://assets/modes/space/planets/02_mars.png",
@@ -17,6 +23,10 @@ const INGREDIENT_TEXTURES := {
 	"lettuce": "res://assets/modes/space/collectibles/03_marul.png",
 	"jam": "res://assets/modes/space/collectibles/04_recel_kavanozu.png",
 }
+const POWERUP_TEXTURES := {
+	"roadster": "res://assets/modes/space/powerups/roadster.png",
+	"jam_cat": "res://assets/modes/space/powerups/jam_cat.png",
+}
 
 var mode: SpaceMode
 var _size := Vector2(1152, 648)
@@ -26,14 +36,18 @@ var _planet_nodes: Array[Node2D] = []
 var _object_nodes: Array[Node2D] = []
 var _player: Node2D
 var _ground: Node2D
-var _topping_nodes: Dictionary = {}
+var _shield: Node2D
+var _sky := Gradient.new()
 
 func _ready() -> void:
 	_size = get_viewport_rect().size
+	_sky.offsets = _sky_offsets
+	_sky.colors = _sky_colors
 	_build_stars()
 	_build_landing_area()
 	_player = PlayerScene.instantiate()
 	$PlayerContainer.add_child(_player)
+	_build_shield()
 	visible = false
 	get_node("../Toast/Sprite2D").visible = true
 
@@ -49,31 +63,46 @@ func clear() -> void:
 	get_node("../Toast/Sprite2D").visible = true
 	_clear_nodes(_object_nodes)
 	_clear_nodes(_planet_nodes)
-	_topping_nodes.clear()
 
 func sync_player(position: Vector2, toppings: Array[String], shield_active: bool = false) -> void:
 	if not is_instance_valid(_player):
 		return
 	_player.position = position
 	_player.rotation = PI + (sin(Time.get_ticks_msec() * 0.006) * 0.12 if shield_active else 0.0)
-	var mapping := {"butter": "Butter", "salami": "Salami", "lettuce": "Lettuce", "jam": "Jam"}
-	var counts := {"butter": 0, "salami": 0, "lettuce": 0, "jam": 0}
-	for item in toppings:
-		counts[item] = int(counts.get(item, 0)) + 1
-	for item in mapping:
-		var sprite := _player.get_node("Visual/" + mapping[item]) as Sprite2D
-		sprite.visible = int(counts[item]) > 0
-		sprite.scale = Vector2.ONE * minf(0.14, 0.12 + (int(counts[item]) - 1) * 0.008) if sprite.visible else Vector2.ZERO
+	_shield.visible = shield_active
+	_shield.scale = Vector2.ONE * (1.0 + sin(Time.get_ticks_msec() * 0.008) * 0.05)
+	(_player.get_node("Toppings") as ToastToppings).set_items(toppings)
+
+func _build_shield() -> void:
+	_shield = Node2D.new()
+	_shield.name = "Shield"
+	_shield.visible = false
+	var points := PackedVector2Array()
+	for i in 48:
+		points.append(Vector2.from_angle(TAU * i / 48.0) * 92.0)
+	var bubble := Polygon2D.new()
+	bubble.polygon = points
+	bubble.color = Color(0.35, 0.8, 1.0, 0.22)
+	_shield.add_child(bubble)
+	var edge := Line2D.new()
+	edge.points = points
+	edge.closed = true
+	edge.width = 5.0
+	edge.default_color = Color(0.6, 0.93, 1.0, 0.95)
+	_shield.add_child(edge)
+	_player.add_child(_shield)
 
 func _process(delta: float) -> void:
 	if not visible or mode == null:
 		return
 	var travel := maxf(0.0, _last_altitude - mode.altitude)
 	_last_altitude = mode.altitude
-	var speed := 0.6 if mode.turbo_timer <= 0.0 else 1.56
+	var turbo := mode.turbo_timer > 0.0
+	var speed := 18.0 if turbo else 0.6
 	for star in _stars:
+		star.scale.y = 9.0 if turbo else 1.0
 		star.position.y -= delta * 24.0 * speed
-		if star.position.y < -4.0:
+		if star.position.y < -30.0:
 			star.position.y = _size.y + 3.0
 	if travel > 0.0:
 		_sync_world()
@@ -96,26 +125,38 @@ func _build_stars() -> void:
 
 func _build_landing_area() -> void:
 	_ground = $LandingArea
+	move_child(_ground, $PlayerContainer.get_index())
 	_ground.visible = false
 	var grass := ColorRect.new()
 	grass.name = "GroundFallback"
 	grass.size = Vector2(_size.x, _size.y + 180)
-	grass.color = Color("#2d7946")
+	grass.color = Color("#5aa84f")
 	_ground.add_child(grass)
-	var marker := ColorRect.new()
-	marker.name = "LandingMarker"
-	marker.position = Vector2(_size.x * 0.5 - 90, 24)
-	marker.size = Vector2(180, 20)
-	marker.color = Color("#c7443c")
-	_ground.add_child(marker)
+	for spec in TREES:
+		var tree := Sprite2D.new()
+		tree.texture = TreeTexture
+		tree.scale = Vector2.ONE * spec.z
+		tree.position = Vector2(spec.x, spec.y - TreeTexture.get_height() * spec.z * 0.5)
+		tree.modulate = Color(0.85, 0.92, 0.85) if spec.z < 0.9 else Color.WHITE
+		_ground.add_child(tree)
+	var stump := Sprite2D.new()
+	stump.name = "LandingStump"
+	stump.texture = StumpTexture
+	stump.scale = Vector2.ONE * 2.0
+	stump.position = Vector2(_size.x * 0.5, 200.0 - StumpTexture.get_height())
+	_ground.add_child(stump)
 
 func _sync_world() -> void:
 	if mode == null:
 		return
+	var day := 1.0 - smoothstep(300.0, 1600.0, mode.altitude)
+	$SpaceBackground.color = _sky.sample(day)
+	$Starfield.modulate.a = 1.0 - day
+	$PlanetContainer.modulate.a = 1.0 - day
 	_ground.visible = mode.altitude < 520.0 or mode.landing_timer > 0.0
 	if _ground.visible:
 		var progress := 1.0 - clampf(mode.altitude / 520.0, 0.0, 1.0)
-		_ground.position.y = lerpf(_size.y + 150.0, _size.y - 172.0, progress)
+		_ground.position.y = lerpf(_size.y + 360.0, GROUND_Y, progress)
 	_sync_nodes(_planet_nodes, mode.planets, true)
 	_sync_nodes(_object_nodes, mode.objects, false)
 
@@ -145,44 +186,17 @@ func _make_entity(kind: String, planet: bool) -> Node2D:
 	var scene: PackedScene
 	if planet:
 		scene = PlanetScene
-	elif INGREDIENT_TEXTURES.has(kind):
-		scene = CollectibleScene
 	elif kind == "asteroid":
 		scene = AsteroidScene
 	else:
-		return _make_powerup_placeholder(kind)
+		scene = CollectibleScene
 	var node := scene.instantiate() as Node2D
 	node.set_meta("kind", kind)
-	if not planet and INGREDIENT_TEXTURES.has(kind):
+	if scene == CollectibleScene:
 		var sprite := node.get_node("CollectibleSprite") as Sprite2D
-		sprite.texture = load(INGREDIENT_TEXTURES[kind]) as Texture2D
+		sprite.texture = load(INGREDIENT_TEXTURES.get(kind, POWERUP_TEXTURES.get(kind, ""))) as Texture2D
 		var longest := maxf(sprite.texture.get_width(), sprite.texture.get_height())
-		sprite.scale = Vector2.ONE * 45.0 / longest
-	return node
-
-func _make_powerup_placeholder(kind: String) -> Node2D:
-	# Existing mechanic markers remain until the dedicated roadster and cat art is supplied.
-	var node := Node2D.new()
-	node.set_meta("kind", kind)
-	node.set_meta("missing_art", true)
-	var marker := Polygon2D.new()
-	var points := PackedVector2Array()
-	var radius := 29.0
-	for i in 32:
-		var angle := TAU * float(i) / 32.0
-		points.append(Vector2(cos(angle), sin(angle)) * radius)
-	marker.polygon = points
-	marker.color = Color("#d95e4d") if kind == "roadster" else Color("#bd65bd")
-	node.add_child(marker)
-	var label := Label.new()
-	label.text = "A" if kind == "roadster" else "K"
-	label.position = Vector2(-12, -17)
-	label.size = Vector2(24, 30)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_color", Color("#fff8ea"))
-	label.add_theme_color_override("font_outline_color", Color("#34251e"))
-	label.add_theme_constant_override("outline_size", 3)
-	node.add_child(label)
+		sprite.scale = Vector2.ONE * (45.0 if INGREDIENT_TEXTURES.has(kind) else 84.0) / longest
 	return node
 
 func _clear_nodes(nodes: Array[Node2D]) -> void:

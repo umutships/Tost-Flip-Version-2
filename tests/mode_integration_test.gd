@@ -37,7 +37,7 @@ func _run() -> void:
 	game.rodent_mgr.scare_mouse()
 	game.rodent_visuals.call("_sync")
 	assert(mouse.animation == "scared", "Mouse should play scared animation after a click")
-	game.rodent_visuals.call("on_mouse_stole_butter")
+	game.rodent_mgr.mouse_steal_timer = 0.5
 	game.rodent_visuals.call("_sync")
 	assert(mouse.animation == "steal", "Mouse should play its theft animation when butter is stolen")
 	assert(game.rodent_visuals.get_node("Cockroach") is Sprite2D, "Cockroach should remain a single static Sprite2D")
@@ -48,7 +48,7 @@ func _run() -> void:
 	rodent_background.call("_process", 0.3)
 	assert(rodent_background.get_node("Blackout").color.a > 0.7, "Blackout should fade over the full game view")
 	game._show_main_menu()
-	assert(not game.plate_collision.disabled, "Leaving Rodent mode should restore the shared plate collider")
+	assert(not game.get_node("GameplayArea/Plate/CollisionShape2D").disabled, "Leaving Rodent mode should keep the shared plate collider")
 
 	game.start_game(game.GameMode.SPACE)
 	assert(game.state == game.GameState.FLYING, "Space mode should begin a flight")

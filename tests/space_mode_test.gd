@@ -34,5 +34,6 @@ func _init() -> void:
 
 	mode.shield_timer = 1.0
 	assert(mode._collide({"type": "asteroid"}) == "shield", "Shield should suppress asteroid penalty")
+	assert(mode._collide({"type": "jam"}) == "collected", "Shield should not block ingredients")
 	print("SpaceMode rules passed")
 	quit(0)

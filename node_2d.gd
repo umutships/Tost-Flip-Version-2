@@ -30,9 +30,6 @@ enum GameState { MAIN_MENU, MODE_SELECT, COLLECTION, READY, FLYING, LANDED, RODE
 @onready var kitchen_background: CanvasItem = $GameplayArea/Background
 @onready var toast_shadow: CanvasItem = $GameplayArea/ToastShadow
 @onready var table_visual: CanvasItem = $GameplayArea/Table/Sprite2D
-@onready var plate_visual: CanvasItem = $GameplayArea/Plate/Sprite2D
-@onready var table_collision: CollisionShape2D = $GameplayArea/Table/CollisionShape2D
-@onready var plate_collision: CollisionShape2D = $GameplayArea/Plate/CollisionShape2D
 
 @onready var menu_music: AudioStreamPlayer = $MenuMusic
 @onready var menu_music2: AudioStreamPlayer = $MenuMusic2
@@ -51,6 +48,8 @@ var space_mgr = SpaceModeScript.new()
 var remaining_air_boosts: int = 0
 var _pending_sale_reward: int = 0
 var _space_landing_tween: Tween
+var _space_keyboard := false
+var _space_pointer := Vector2.ZERO
 
 var state := GameState.MAIN_MENU
 var score := 0
@@ -58,9 +57,6 @@ var best_score := 0
 var lives := MAX_LIVES
 var butter_layers := 0
 var _start_pos := Vector2.ZERO
-var _kitchen_start_pos := Vector2.ZERO
-var _table_collision_origin := Vector2.ZERO
-var _plate_collision_was_disabled := false
 var _round := 0   # bekleyen restart zamanlayıcılarının eski tura ait olup olmadığını anlamak için
 
 var _best_score_label: Label
@@ -75,9 +71,6 @@ func _ready() -> void:
 	plate.add_to_group("ground")
 	# Tost tabağın ortasında, tabak yüzeyine oturarak başlar.
 	_start_pos = Vector2(plate.global_position.x, _surface_top(plate) - toast.toast_size.y * 0.5)
-	_kitchen_start_pos = _start_pos
-	_table_collision_origin = table_collision.position
-	_plate_collision_was_disabled = plate_collision.disabled
 	toast.landed.connect(_on_toast_landed)
 	toast.touchdown.connect(_on_toast_touchdown)
 	_create_ingredient_stations()
@@ -155,7 +148,7 @@ func _tick_rodent_mode(delta: float) -> void:
 		toast.angular_velocity = 0.0
 		hud.show_result("Çok yükseldin! Kuş saldırıyor.", false)
 	if state == GameState.RODENT_STOLEN:
-		toast.global_position = rodent_mgr.bird_position + Vector2(0, 12)
+		toast.global_position = rodent_mgr.bird_position + RodentModeScript.BIRD_CARRY_OFFSET
 	if events["toast_stolen"]:
 		butter_layers = 0
 		toast.set_butter_layers(0)
@@ -166,11 +159,13 @@ func _tick_rodent_mode(delta: float) -> void:
 	if events["mouse_stole_butter"]:
 		butter_layers = 0
 		toast.set_butter_layers(0)
-		rodent_visuals.call("on_mouse_stole_butter")
+		_pending_sale_reward = 0
+		hud.hide_sell_button()
 		hud.show_result("Fare tereyağını kaçırdı!", false)
 	if events["blackout_started"]:
 		hud.show_result("Hamam böceği ışığı kapattı!", false)
 	if events["bird_returned"]:
+		rodent_mgr.restore_butter()
 		toast.reset_to(_start_pos)
 		toast.set_butter_layers(0)
 		state = GameState.READY
@@ -185,14 +180,20 @@ func _tick_space_mode(delta: float) -> void:
 			direction -= 1.0
 		if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
 			direction += 1.0
+		var boost := 1.7 if space_mgr.turbo_timer > 0.0 else 1.0
+		var pointer := gameplay_area.get_global_mouse_position()
 		if direction != 0.0:
-			toast.position.x += direction * 390.0 * delta
-		else:
-			var pointer := gameplay_area.get_global_mouse_position()
+			_space_keyboard = true
+		elif pointer.distance_to(_space_pointer) > 2.0:
+			_space_keyboard = false
+		_space_pointer = pointer
+		if direction != 0.0:
+			toast.position.x += direction * 390.0 * boost * delta
+		elif not _space_keyboard:
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-				toast.position.x = move_toward(toast.position.x, pointer.x, 444.0 * delta)
+				toast.position.x = move_toward(toast.position.x, pointer.x, 444.0 * boost * delta)
 			elif pointer.y > 170.0:
-				toast.position.x = move_toward(toast.position.x, pointer.x, 324.0 * delta)
+				toast.position.x = move_toward(toast.position.x, pointer.x, 324.0 * boost * delta)
 		var view_size := get_viewport_rect().size
 		toast.position.x = clampf(toast.position.x, 96.0, view_size.x - 96.0)
 		toast.position.y = lerpf(toast.position.y, 255.0, delta * 5.0)
@@ -226,7 +227,7 @@ func _tick_space_mode(delta: float) -> void:
 		toast.rotation = PI
 		toast.set_space_toppings(space_mgr.stack)
 		_space_landing_tween = create_tween()
-		_space_landing_tween.tween_property(toast, "position", Vector2(get_viewport_rect().size.x * 0.5, get_viewport_rect().size.y - 172.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_space_landing_tween.tween_property(toast, "position", Vector2(get_viewport_rect().size.x * 0.5, 380.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		var points := int(events["round_points"])
 		var result := "Tur +%d puan" % points if points > 0 else "Bu tur eşleşme yok: 0 puan"
 		hud.show_result(result, points > 0)
@@ -258,12 +259,14 @@ func _handle_rodent_click(event: InputEventMouseButton) -> bool:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return false
 	var point := gameplay_area.get_global_mouse_position()
-	var mouse_point := Vector2(rodent_mgr.butter_x - 88.0, RodentModeScript.BUTTER_Y)
+	var mouse_point := Vector2(rodent_mgr.mouse_x, RodentModeScript.BUTTER_Y)
+	if rodent_mgr.butter_stolen:
+		return false
 	if rodent_mgr.mouse_scared_timer <= 0.0 and point.distance_to(mouse_point) <= 30.0:
 		rodent_mgr.scare_mouse()
 		hud.show_result("Fare korktu!", true)
 		return true
-	if point.distance_to(Vector2(rodent_mgr.butter_x, RodentModeScript.BUTTER_Y)) <= 42.0:
+	if point.distance_to(Vector2(RodentModeScript.BUTTER_HOME_X, RodentModeScript.BUTTER_Y)) <= 42.0:
 		if state != GameState.FLYING or not toast.airborne:
 			hud.show_result("Önce tostu fırlat!", false)
 		elif butter_layers >= MAX_BUTTER:
@@ -285,6 +288,7 @@ func _handle_space_input(event: InputEvent) -> void:
 		_start_space_run()
 	elif state == GameState.FLYING:
 		var pointer := gameplay_area.get_global_mouse_position()
+		_space_keyboard = false
 		toast.position.x = clampf(pointer.x, 96.0, get_viewport_rect().size.x - 96.0)
 
 
@@ -435,7 +439,15 @@ func _on_toast_landed(butter_down: bool) -> void:
 
 
 func _finish_rodent_round(butter_down: bool) -> void:
-	if butter_down:
+	var stolen: bool = rodent_mgr.butter_stolen
+	rodent_mgr.restore_butter()
+	if stolen:
+		butter_layers = 0
+		toast.set_butter_layers(0)
+		_pending_sale_reward = 0
+		hud.hide_sell_button()
+		hud.show_result("Fare tereyağını çaldı! Bu el 0 puan", false)
+	elif butter_down:
 		butter_layers = 0
 		toast.set_butter_layers(0)
 		_pending_sale_reward = 0
@@ -625,6 +637,7 @@ func start_game(mode: GameMode) -> void:
 	toast.set_butter_layers(0)
 
 	sandwich_mgr.restore_time_scale()
+	toast.topping_mode = mode == GameMode.SANDWICH
 	ingredient_stations.hide()
 	hud.set_sandwich_ui_visible(false)
 	hud.set_rodent_ui_visible(false)
@@ -768,19 +781,9 @@ func _apply_rodent_environment(enabled: bool) -> void:
 	if enabled:
 		kitchen_background.hide()
 		table_visual.hide()
-		plate_visual.hide()
-		toast_shadow.hide()
-		table_collision.position.y = -43.0
-		plate_collision.disabled = true
-		_start_pos = Vector2(get_viewport_rect().size.x * 0.5, 467.0)
 	else:
 		kitchen_background.show()
 		table_visual.show()
-		plate_visual.show()
-		toast_shadow.show()
-		table_collision.position = _table_collision_origin
-		plate_collision.disabled = _plate_collision_was_disabled
-		_start_pos = _kitchen_start_pos
 
 
 func _setup_menu_animations() -> void:
@@ -928,6 +931,7 @@ func _on_ingredient_pressed(ingredient_id: String) -> void:
 	match result:
 		"ok":
 			var label: String = SandwichModeScript.LABELS[ingredient_id]
+			toast.set_toppings(sandwich_mgr.stack)
 			if sandwich_mgr.is_order_filled():
 				hud.show_result("Sırt üstü indir!", true)
 			else:

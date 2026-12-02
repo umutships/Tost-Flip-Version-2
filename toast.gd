@@ -43,6 +43,8 @@ var _base_scale := Vector2.ONE
 var _tween: Tween
 var _space_control := false
 var _space_toppings: Node2D
+var topping_mode := false
+var _toppings: ToastToppings
 
 
 func _ready() -> void:
@@ -74,6 +76,9 @@ func _ready() -> void:
 	_space_toppings.name = "SpaceToppings"
 	_space_toppings.visible = false
 	add_child(_space_toppings)
+	_toppings = ToastToppings.new()
+	_toppings.scale = Vector2.ONE / _base_scale.x
+	_sprite.add_child(_toppings)
 	reset_to(global_position)
 
 
@@ -92,7 +97,8 @@ func reset_to(pos: Vector2) -> void:
 	_sprite.position = Vector2.ZERO
 	_sprite.rotation = 0.0
 	_sprite.scale = _base_scale
-	_sprite.texture = butter_texture
+	_toppings.set_items([])
+	_show_face(true)
 	set_space_toppings([])
 	_space_toppings.visible = false
 
@@ -187,7 +193,16 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 func _process(_delta: float) -> void:
 	# Gerçek 3D flip yok: dünyada yukarı bakan yüzün sprite'ını göstererek taklit ediyoruz.
 	if airborne and swap_face_in_flight:
-		_sprite.texture = butter_texture if cos(rotation) >= 0.0 else plain_texture
+		_show_face(cos(rotation) >= 0.0)
+
+
+func set_toppings(items: Array[String]) -> void:
+	_toppings.set_items(items)
+
+
+func _show_face(top: bool) -> void:
+	_sprite.texture = (plain_texture if topping_mode else butter_texture) if top else plain_texture
+	_toppings.visible = top
 
 
 func _physics_process(delta: float) -> void:
@@ -219,7 +234,7 @@ func _lay_down(butter_down: bool) -> void:
 	var show_butter := not butter_down            # alttaki yüz tereyağlıysa üstte sade görünür
 	if show_bottom_face_after_landing:
 		show_butter = butter_down
-	_sprite.texture = butter_texture if show_butter else plain_texture
+	_show_face(show_butter)
 
 	var tex_h := 0.0
 	if _sprite.texture:

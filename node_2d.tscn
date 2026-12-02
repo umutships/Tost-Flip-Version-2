@@ -118,6 +118,7 @@ surface_y = 546.0
 [node name="Toast" type="RigidBody2D" parent="GameplayArea" unique_id=1940843385]
 position = Vector2(576, 450)
 script = ExtResource("1_0e48y")
+rest_offset_y = 44.0
 
 [node name="Sprite2D" type="Sprite2D" parent="GameplayArea/Toast" unique_id=237596363]
 scale = Vector2(0.28, 0.28)

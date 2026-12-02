@@ -5,6 +5,13 @@ const BirdScene: PackedScene = preload("res://modes/rodent/Bird.tscn")
 const MouseScene: PackedScene = preload("res://modes/rodent/Mouse.tscn")
 const CockroachScene: PackedScene = preload("res://modes/rodent/Cockroach.tscn")
 const BackgroundScene: PackedScene = preload("res://modes/rodent/RodentBackground.tscn")
+const KITCHEN_SIZE := Vector2(1672, 941)
+const ROACH_HOME := Vector2(1530, 572)
+const ROACH_SWITCH := Vector2(1575, 470)
+const ROACH_WIDTH := 125.0
+const NestRim: Texture2D = preload("res://assets/modes/rodent/processed/background/nest_rim.png")
+const NEST_RIM_CENTER := Vector2(1454.0, 132.5)
+const RETURN_LANDING_DISTANCE := 340.0
 
 var mode: RodentMode
 var _background: Node2D
@@ -13,8 +20,7 @@ var _bird_sprite: AnimatedSprite2D
 var _mouse: Area2D
 var _mouse_sprite: AnimatedSprite2D
 var _cockroach: Sprite2D
-var _mouse_steal_timer := 0.0
-var _mouse_run_timer := 0.0
+var _nest_rim: Sprite2D
 
 
 func _ready() -> void:
@@ -29,6 +35,11 @@ func _ready() -> void:
 	_bird_sprite = _bird.get_node("AnimatedSprite2D") as AnimatedSprite2D
 	_bird_sprite.animation_finished.connect(_on_bird_animation_finished)
 
+	_nest_rim = Sprite2D.new()
+	_nest_rim.name = "NestRim"
+	_nest_rim.texture = NestRim
+	add_child(_nest_rim)
+
 	_mouse = MouseScene.instantiate() as Area2D
 	_mouse.name = "Mouse"
 	add_child(_mouse)
@@ -37,7 +48,6 @@ func _ready() -> void:
 	_cockroach = CockroachScene.instantiate() as Sprite2D
 	_cockroach.name = "Cockroach"
 	add_child(_cockroach)
-	_layout_cockroach()
 	visible = false
 	set_process(false)
 
@@ -51,25 +61,14 @@ func set_active(active: bool, manager: RodentMode = null) -> void:
 		_sync()
 
 
-func on_mouse_stole_butter() -> void:
-	_mouse_steal_timer = 0.55
-	_mouse_run_timer = 0.0
-	_play_mouse("steal")
-
-
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not visible or mode == null:
 		return
-	if _mouse_steal_timer > 0.0:
-		_mouse_steal_timer = maxf(0.0, _mouse_steal_timer - delta)
-		if _mouse_steal_timer == 0.0:
-			_mouse_run_timer = 0.45
-	elif _mouse_run_timer > 0.0:
-		_mouse_run_timer = maxf(0.0, _mouse_run_timer - delta)
 	_sync()
 
 
 func _sync() -> void:
+	var heading := mode.bird_position.x - _bird.position.x
 	_bird.position = mode.bird_position
 	match mode.bird_state:
 		RodentMode.BirdState.PERCHED:
@@ -78,24 +77,36 @@ func _sync() -> void:
 		RodentMode.BirdState.SWOOPING:
 			if _bird_sprite.animation != "swoop" and _bird_sprite.animation != "fly":
 				_play_bird("swoop")
-			_bird_sprite.flip_h = true
+			if absf(heading) > 0.01:
+				_bird_sprite.flip_h = heading < 0.0
 		RodentMode.BirdState.RETURNING:
-			_play_bird("return")
-			_bird_sprite.flip_h = false
+			_play_bird("return" if mode.bird_position.distance_to(mode.bird_home) < RETURN_LANDING_DISTANCE else "fly")
+			_bird_sprite.flip_h = mode.bird_home.x < mode.bird_position.x
 
-	_mouse.position = Vector2(mode.butter_x - 88.0, RodentMode.BUTTER_Y)
-	if _mouse_steal_timer > 0.0:
+	_nest_rim.visible = mode.bird_state == RodentMode.BirdState.PERCHED
+	_nest_rim.position = _kitchen_point(NEST_RIM_CENTER)
+	_nest_rim.scale = Vector2.ONE * _kitchen_scale()
+
+	_mouse.position = Vector2(mode.mouse_x, RodentMode.BUTTER_Y)
+	_mouse.visible = mode.mouse_x > RodentMode.MOUSE_EXIT_X
+	var fleeing := mode.mouse_scared_timer > 0.0 and mode.mouse_x > RodentMode.MOUSE_START_X + 1.0
+	if mode.mouse_steal_timer > 0.0 or mode.butter_stolen:
 		_play_mouse("steal")
-	elif _mouse_run_timer > 0.0:
+	elif fleeing:
 		_play_mouse("run")
 	elif mode.mouse_scared_timer > 0.0:
 		_play_mouse("scared")
-	elif mode.butter_x < RodentMode.BUTTER_HOME_X - 1.0:
+	elif mode.mouse_active:
 		_play_mouse("walk")
 	else:
 		_play_mouse("idle")
-	_mouse_sprite.flip_h = false
+	_mouse_sprite.flip_h = fleeing or (mode.butter_stolen and mode.mouse_steal_timer <= 0.0)
+
+	_cockroach.position = _kitchen_point(ROACH_HOME).lerp(_kitchen_point(ROACH_SWITCH), mode.roach_progress)
+	_cockroach.rotation = -0.7 * mode.roach_progress
+	_cockroach.scale = Vector2.ONE * ROACH_WIDTH / _cockroach.texture.get_width() * _kitchen_scale()
 	_background.call("set_blackout", mode.light_blackout_timer)
+	_background.get_node("BackgroundArt/EmptyDish").visible = mode.butter_stolen
 
 
 func _play_bird(animation_name: StringName) -> void:
@@ -113,12 +124,10 @@ func _on_bird_animation_finished() -> void:
 		_bird_sprite.play("fly")
 
 
-func _layout_cockroach() -> void:
-	var image_size := _cockroach.texture.get_size()
-	var viewport_size := get_viewport_rect().size
-	var scale_factor := maxf(viewport_size.x / image_size.x, viewport_size.y / image_size.y)
-	_cockroach.scale = Vector2.ONE * scale_factor
-	_cockroach.position = Vector2(
-		(1535.0 - image_size.x * 0.5) * scale_factor + viewport_size.x * 0.5,
-		(575.0 - image_size.y * 0.5) * scale_factor + viewport_size.y * 0.5
-	)
+func _kitchen_scale() -> float:
+	var view := get_viewport_rect().size
+	return maxf(view.x / KITCHEN_SIZE.x, view.y / KITCHEN_SIZE.y)
+
+
+func _kitchen_point(art_point: Vector2) -> Vector2:
+	return get_viewport_rect().size * 0.5 + (art_point - KITCHEN_SIZE * 0.5) * _kitchen_scale()

@@ -79,11 +79,11 @@ func update(delta: float, toast_position: Vector2) -> Dictionary:
 
 	for i in range(objects.size() - 1, -1, -1):
 		var obj: Dictionary = objects[i]
-		obj["position"].y -= obj["speed"] * (1.45 if turbo else 1.0) * delta
+		obj["position"].y -= obj["speed"] * (2.2 if turbo else 1.0) * delta
 		obj["position"].x += obj["vx"] * delta
 		obj["rotation"] += obj["rotation_speed"] * delta
-		var reach := 49.0 if obj["type"] in ["roadster", "jam_cat"] else 41.0
-		if absf(obj["position"].x - toast_position.x) < reach and absf(obj["position"].y - toast_position.y) < 34.0:
+		var reach := Vector2(90.0, 74.0) if obj["type"] in ["roadster", "jam_cat"] else Vector2(72.0, 60.0)
+		if absf(obj["position"].x - toast_position.x) < reach.x and absf(obj["position"].y - toast_position.y) < reach.y:
 			var effect := _collide(obj)
 			events["collisions"].append({"type": obj["type"], "effect": effect})
 			objects.remove_at(i)
@@ -130,9 +130,9 @@ func _spawn_entity() -> void:
 
 
 func _collide(obj: Dictionary) -> String:
-	if shield_timer > 0.0:
-		return "shield"
 	var kind: String = obj["type"]
+	if shield_timer > 0.0 and kind == "asteroid":
+		return "shield"
 	if INGREDIENTS.has(kind):
 		stack.append(kind)
 		return "collected"
