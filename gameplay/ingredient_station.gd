@@ -2,17 +2,14 @@ extends Area2D
 class_name IngredientStation
 ## Mutfaktaki tıklanabilir malzeme istasyonu. Çarpışma ile malzeme vermez.
 
-const WOOD_TEX := preload("res://assets/skilled/wood_button_pill.png")
-const BUTTER_TEX := preload("res://assets/modes/space/collectibles/05_tereyagi.png")
-const LETTUCE_TEX := preload("res://assets/modes/space/collectibles/03_marul.png")
-const SALAMI_TEX := preload("res://assets/modes/space/collectibles/02_salam.png")
-const JAM_TEX := preload("res://assets/modes/space/collectibles/04_recel_kavanozu.png")
+const PLATE_TEX := preload("res://assets/gameplay/plate.png")
+const Customization = preload("res://gameplay/customization.gd")
+const CUCUMBER_ON_PLATE := preload("res://assets/custom/lettuce_cucumber_flat.png")
+const RADIUS := 56.0
 
 @export var ingredient_id := "butter"
 @export var display_name := "Tereyağı"
 
-var _sprite: Sprite2D
-var _icon: Sprite2D
 var _label: Label
 var _enabled := true
 
@@ -22,33 +19,32 @@ func _ready() -> void:
 	monitoring = false
 	monitorable = false
 
-	_sprite = Sprite2D.new()
-	_sprite.texture = WOOD_TEX
-	_sprite.scale = Vector2(0.28, 0.42)
-	add_child(_sprite)
-
-	if ingredient_id == "butter" or ingredient_id == "lettuce" or ingredient_id == "salami" or ingredient_id == "jam":
-		_icon = Sprite2D.new()
-		match ingredient_id:
-			"butter":
-				_icon.texture = BUTTER_TEX
-			"lettuce":
-				_icon.texture = LETTUCE_TEX
-			"salami":
-				_icon.texture = SALAMI_TEX
-			"jam":
-				_icon.texture = JAM_TEX
-
-		_icon.position = Vector2(-42, -2)
-		_icon.scale = Vector2(0.05, 0.05) if ingredient_id == "butter" else Vector2(0.08, 0.08)
-		add_child(_icon)
+	if ingredient_id == "lettuce" or ingredient_id == "salami":
+		var plate := Sprite2D.new()
+		plate.texture = PLATE_TEX
+		plate.scale = Vector2.ONE * 120.0 / PLATE_TEX.get_width()
+		plate.position = Vector2(0, 14)
+		add_child(plate)
+		if ingredient_id == "lettuce":
+			match Customization.choices["lettuce"]:
+				"cucumber":
+					_add_food(CUCUMBER_ON_PLATE, Vector2(0, 6), 72.0, 0.0)
+				"parsley":
+					_add_food(Customization.icon("lettuce"), Vector2(0, -2), 70.0, 0.0)
+				_:
+					_add_food(Customization.icon("lettuce"), Vector2(0, -2), 62.0, -0.5)
+		else:
+			var food := Customization.icon("salami")
+			_add_food(food, Vector2(-16, 6), 50.0, -0.2)
+			_add_food(food, Vector2(2, 1), 50.0, 0.1)
+			_add_food(food, Vector2(18, 7), 50.0, 0.35)
 
 	_label = Label.new()
 	_label.text = display_name
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.position = Vector2(-52, -16)
-	_label.size = Vector2(120, 32)
+	_label.position = Vector2(-95 if ingredient_id == "jam" else -60, -62 if ingredient_id == "lettuce" or ingredient_id == "salami" else 28)
+	_label.size = Vector2(120, 28)
 	_label.add_theme_font_size_override("font_size", 16)
 	_label.add_theme_color_override("font_color", Color("fff3d6"))
 	_label.add_theme_color_override("font_outline_color", Color("4a220c"))
@@ -58,12 +54,25 @@ func _ready() -> void:
 
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
-	circle.radius = 52.0
+	circle.radius = RADIUS
 	shape.shape = circle
 	add_child(shape)
 
 	mouse_entered.connect(_on_hover.bind(true))
 	mouse_exited.connect(_on_hover.bind(false))
+
+
+func _add_food(texture: Texture2D, offset: Vector2, width: float, angle: float) -> void:
+	var food := Sprite2D.new()
+	food.texture = texture
+	food.scale = Vector2.ONE * width / texture.get_width()
+	food.position = offset
+	food.rotation = angle
+	add_child(food)
+
+
+func set_label_x(x: float) -> void:
+	_label.position.x = x
 
 
 func set_enabled(on: bool) -> void:

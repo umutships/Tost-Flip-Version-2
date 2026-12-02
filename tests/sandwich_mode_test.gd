@@ -19,12 +19,18 @@ func _run_tests() -> void:
 	mgr.restore_time_scale()
 
 	assert(mgr.try_collect("butter", false) == "grounded", "Yerde malzeme alınamamalı")
-	assert(mgr.try_collect("lettuce", true) == "not_in_order", "Siparişte olmayan malzeme reddedilmeli")
+	assert(mgr.try_collect("lettuce", true) == "not_in_order", "Siparişte olmayan malzeme yanlış sayılmalı")
+	assert(mgr.count_of("lettuce") == 1, "Yanlış malzeme de ekmeğe eklenmeli")
+	assert(not mgr.evaluate_landing(true)["success"], "Yanlış malzemeli sandviç puan vermemeli")
+	mgr.stack.clear()
 	assert(mgr.try_collect("butter", true) == "ok", "Siparişteki tereyağı alınmalı")
-	assert(mgr.try_collect("butter", true) == "enough", "Fazla tereyağı reddedilmeli")
 	assert(mgr.try_collect("salami", true) == "ok", "Siparişteki salam alınmalı")
 	assert(mgr.is_order_filled() == true, "Eksiksiz sipariş dolu sayılmalı")
 	assert(is_equal_approx(Engine.time_scale, 1.0), "Sipariş dolunca zaman ölçeği 1 olmalı")
+
+	assert(mgr.try_collect("butter", true) == "enough", "Fazla tereyağı yanlış sayılmalı")
+	assert(mgr.count_of("butter") == 2 and not mgr.is_order_filled(), "Fazla malzeme siparişi bozmalı")
+	mgr.stack.erase("butter")
 
 	mgr.clicks_left = 3
 	assert(mgr.use_control() == true, "Kontrol hakkı harcanmalı")

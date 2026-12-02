@@ -2,9 +2,9 @@ class_name SpaceMode
 extends RefCounted
 ## Horizontal arcade flight rules. The Toast body is frozen while this mode owns it.
 
+const Customization = preload("res://gameplay/customization.gd")
 const START_ALTITUDE := 2400.0
 const INGREDIENTS: Array[String] = ["butter", "salami", "lettuce", "jam"]
-const INGREDIENT_LABELS := {"butter": "Tereyağı", "salami": "Salam", "lettuce": "Marul", "jam": "Reçel"}
 
 var altitude := START_ALTITUDE
 var total_score := 0
@@ -107,7 +107,7 @@ func order_lines() -> PackedStringArray:
 	var lines := PackedStringArray()
 	for item in INGREDIENTS:
 		if int(order.get(item, 0)) > 0:
-			lines.append("%s %d / %d" % [String(INGREDIENT_LABELS[item]), _count(item), int(order[item])])
+			lines.append("%s %d / %d" % [Customization.label(item), _count(item), int(order[item])])
 	return lines
 
 

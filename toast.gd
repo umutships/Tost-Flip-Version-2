@@ -7,6 +7,7 @@ signal touchdown  ## yere ilk temas; iniş animasyonundan önce (yavaş çekimi 
 @export var toast_size := Vector2(140, 26)   # çarpışma kutusu, Inspector'daki değerinle aynı bırak
 @export var launch_speed := 700.0
 @export var launch_spin := 6.0
+@export var bounce_speed := 575.0
 @export var spin_step := 4.0
 @export var max_spin := 12.0
 @export var bounce := 0.1
@@ -137,6 +138,14 @@ func launch() -> void:
 	_grace = 0.2
 	linear_velocity = Vector2(0, -launch_speed)
 	angular_velocity = launch_spin * (1.0 if randf() > 0.5 else -1.0)
+
+
+func air_jump() -> void:
+	if not airborne or _landing:
+		return
+	linear_velocity.y = -bounce_speed
+	var direction := 1.0 if angular_velocity >= 0.0 else -1.0
+	angular_velocity = direction * clampf(maxf(absf(angular_velocity), launch_spin * 1.12), 0.0, max_spin)
 
 
 func spin(dir: int) -> void:

@@ -15,7 +15,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_darkness = move_toward(_darkness, _darkness_target, delta * 5.0)
 	var shade := _blackout.color
-	shade.a = 0.76 * _darkness
+	shade.a = 0.92 * _darkness
 	_blackout.color = shade
 
 

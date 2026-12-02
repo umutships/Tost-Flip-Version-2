@@ -1,14 +1,11 @@
 class_name ToastToppings
 extends Node2D
 
-const SalamiTexture: Texture2D = preload("res://assets/modes/space/collectibles/02_salam.png")
-const LettuceTexture: Texture2D = preload("res://assets/modes/space/collectibles/03_marul.png")
+const SliceTexture: Texture2D = preload("res://assets/custom/butter_cheese_slice.png")
+const GameSettings = preload("res://gameplay/game_settings.gd")
+const Customization = preload("res://gameplay/customization.gd")
 const LAYERS: Array[String] = ["butter", "jam", "lettuce", "salami"]
 const SALAMI_SPOTS: Array[Vector2] = [Vector2(-26, -8), Vector2(24, 2), Vector2(-4, 16), Vector2(6, -20)]
-const GEL_COLORS := {
-	"butter": [Color(0.98, 0.82, 0.3, 0.92), Color(0.72, 0.5, 0.08, 0.9), Color(1.0, 0.92, 0.52, 0.85)],
-	"jam": [Color(0.82, 0.07, 0.2, 0.82), Color(0.5, 0.02, 0.1, 0.9), Color(0.93, 0.16, 0.28, 0.75)],
-}
 
 var _counts := {}
 
@@ -32,7 +29,7 @@ func set_items(items: Array[String]) -> void:
 		layer.name = kind
 		add_child(layer)
 		move_child(layer, _layer_index(kind))
-		if count > before:
+		if count > before and GameSettings.effects_enabled:
 			var target := layer.scale
 			layer.scale = target * Vector2(1.5, 0.4)
 			create_tween().tween_property(layer, "scale", target, 0.7).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
@@ -52,9 +49,11 @@ func _layer_index(kind: String) -> int:
 func _build(kind: String, count: int) -> Node2D:
 	match kind:
 		"butter":
-			return _gel(GEL_COLORS["butter"], Vector2(52, 40), minf(1.15, 1.0 + (count - 1) * 0.05), 1.3)
+			if Customization.choices["butter"] == "cheese":
+				return _cheese(count)
+			return _gel(Customization.GELS[Customization.choices["butter"]], Vector2(52, 40), minf(1.15, 1.0 + (count - 1) * 0.05), 1.3)
 		"jam":
-			var jam := _gel(GEL_COLORS["jam"], Vector2(32, 24), minf(1.35, 1.0 + (count - 1) * 0.12), 0.7)
+			var jam := _gel(Customization.GELS[Customization.choices["jam"]], Vector2(32, 24), minf(1.35, 1.0 + (count - 1) * 0.12), 0.7)
 			jam.position = Vector2(-12, 8)
 			return jam
 		"lettuce":
@@ -90,12 +89,22 @@ func _gel(colors: Array, radius: Vector2, size: float, phase: float) -> Node2D:
 	return root
 
 
+func _cheese(count: int) -> Node2D:
+	var root := Node2D.new()
+	var slice := Sprite2D.new()
+	slice.texture = SliceTexture
+	slice.scale = Vector2.ONE * 96.0 / SliceTexture.get_width()
+	root.add_child(slice)
+	root.scale = Vector2.ONE * minf(1.15, 1.0 + (count - 1) * 0.05)
+	return root
+
+
 func _lettuce(count: int) -> Node2D:
 	var root := Node2D.new()
 	for i in count:
 		var leaf := Sprite2D.new()
-		leaf.texture = LettuceTexture
-		leaf.scale = Vector2.ONE * 70.0 / LettuceTexture.get_width()
+		leaf.texture = Customization.icon("lettuce")
+		leaf.scale = Vector2.ONE * 70.0 / leaf.texture.get_width()
 		leaf.position = Vector2((i - (count - 1) * 0.5) * 18.0, sin(i * 2.1) * 5.0)
 		leaf.rotation = -0.35 + i * 0.5
 		root.add_child(leaf)
@@ -108,14 +117,14 @@ func _salami(count: int) -> Node2D:
 		var spot: Vector2 = SALAMI_SPOTS[i % SALAMI_SPOTS.size()] * (0.6 if count == 1 else 1.0)
 		var rot := 0.4 * i - 0.3
 		var shadow := Sprite2D.new()
-		shadow.texture = SalamiTexture
-		shadow.scale = Vector2.ONE * 40.0 / SalamiTexture.get_width()
+		shadow.texture = Customization.icon("salami")
+		shadow.scale = Vector2.ONE * 40.0 / shadow.texture.get_width()
 		shadow.position = spot + Vector2(2, 3)
 		shadow.rotation = rot
 		shadow.modulate = Color(0.25, 0.05, 0.05, 0.35)
 		root.add_child(shadow)
 		var slice := Sprite2D.new()
-		slice.texture = SalamiTexture
+		slice.texture = shadow.texture
 		slice.scale = shadow.scale
 		slice.position = spot
 		slice.rotation = rot

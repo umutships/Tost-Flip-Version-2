@@ -46,7 +46,7 @@ func _run() -> void:
 	var rodent_background: Node2D = game.rodent_visuals.get_node("RodentBackground")
 	assert(rodent_background._darkness_target == 1.0, "Blackout should darken the Rodent background")
 	rodent_background.call("_process", 0.3)
-	assert(rodent_background.get_node("Blackout").color.a > 0.7, "Blackout should fade over the full game view")
+	assert(rodent_background.get_node("Blackout").color.a > 0.9, "Blackout should fade over the full game view")
 	game._show_main_menu()
 	assert(not game.get_node("GameplayArea/Plate/CollisionShape2D").disabled, "Leaving Rodent mode should keep the shared plate collider")
 

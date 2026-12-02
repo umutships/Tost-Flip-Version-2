@@ -2,13 +2,13 @@ class_name RodentMode
 extends RefCounted
 ## Threat state and rules for the Rodent mode. Presentation stays in scene nodes.
 
-const BIRD_DANGER_Y := 330.0
+const BIRD_DANGER_Y := 170.0
+const MAX_JUMPS := 3
 const BUTTER_HOME_X := 300.0
 const BUTTER_Y := 492.0
 const MOUSE_START_X := 60.0
 const MOUSE_REACH_X := BUTTER_HOME_X - 88.0
 const MOUSE_EXIT_X := -170.0
-const BIRD_ATTACK_CHANCE := 0.35
 const BIRD_CARRY_OFFSET := Vector2(0.0, 40.0)
 
 enum BirdState { PERCHED, SWOOPING, RETURNING }
@@ -26,6 +26,7 @@ var mouse_active := false
 var mouse_steal_timer := 0.0
 var butter_stolen := false
 var score := 0
+var jumps_left := MAX_JUMPS
 var _round_resolved := false
 
 
@@ -42,16 +43,25 @@ func start() -> void:
 	mouse_steal_timer = 0.0
 	butter_stolen = false
 	_round_resolved = false
+	jumps_left = MAX_JUMPS
 
 
 func on_launch() -> bool:
 	mouse_active = not butter_stolen
 	if bird_state == BirdState.PERCHED:
-		_round_resolved = randf() >= BIRD_ATTACK_CHANCE
+		_round_resolved = false
+	jumps_left = MAX_JUMPS - 1
 	if randf() < 0.25 and light_blackout_timer <= 0.0 and light_pending_timer <= 0.0:
 		light_pending_timer = 0.18
 		return true
 	return false
+
+
+func use_air_jump() -> bool:
+	if jumps_left <= 0 or bird_state != BirdState.PERCHED:
+		return false
+	jumps_left -= 1
+	return true
 
 
 func scare_mouse(duration: float = 4.0) -> void:
@@ -94,7 +104,7 @@ func update(delta: float, toast_position: Vector2, toast_airborne: bool) -> Dict
 		mouse_scared_timer = maxf(0.0, mouse_scared_timer - delta)
 		mouse_x = move_toward(mouse_x, MOUSE_START_X, 180.0 * delta)
 	elif mouse_active and toast_airborne:
-		mouse_x += 70.0 * delta
+		mouse_x += 40.0 * delta
 		if mouse_x >= MOUSE_REACH_X:
 			mouse_x = MOUSE_REACH_X
 			mouse_active = false

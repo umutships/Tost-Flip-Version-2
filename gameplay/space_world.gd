@@ -1,6 +1,8 @@
 extends Node2D
 ## Visual presentation for SpaceMode. SpaceMode remains the sole gameplay authority.
 
+const GameSettings = preload("res://gameplay/game_settings.gd")
+const Customization = preload("res://gameplay/customization.gd")
 const PlanetScene = preload("res://scenes/space/planet.tscn")
 const CollectibleScene = preload("res://scenes/space/space_collectible.tscn")
 const AsteroidScene = preload("res://scenes/space/asteroid.tscn")
@@ -16,12 +18,6 @@ const PLANET_TEXTURES := {
 	"mars": "res://assets/modes/space/planets/02_mars.png",
 	"jupiter": "res://assets/modes/space/planets/03_jupiter.png",
 	"saturn": "res://assets/modes/space/planets/04_saturn.png",
-}
-const INGREDIENT_TEXTURES := {
-	"butter": "res://assets/modes/space/collectibles/01_peynir.png",
-	"salami": "res://assets/modes/space/collectibles/02_salam.png",
-	"lettuce": "res://assets/modes/space/collectibles/03_marul.png",
-	"jam": "res://assets/modes/space/collectibles/04_recel_kavanozu.png",
 }
 const POWERUP_TEXTURES := {
 	"roadster": "res://assets/modes/space/powerups/roadster.png",
@@ -53,6 +49,8 @@ func _ready() -> void:
 
 func present(manager: SpaceMode) -> void:
 	mode = manager
+	(_player.get_node("SpaceToast") as Sprite2D).texture = Customization.toast_plain()
+	(_player.get_node("Toppings") as ToastToppings).set_items([])
 	get_node("../Toast/Sprite2D").visible = false
 	visible = true
 	_last_altitude = manager.altitude
@@ -70,7 +68,7 @@ func sync_player(position: Vector2, toppings: Array[String], shield_active: bool
 	_player.position = position
 	_player.rotation = PI + (sin(Time.get_ticks_msec() * 0.006) * 0.12 if shield_active else 0.0)
 	_shield.visible = shield_active
-	_shield.scale = Vector2.ONE * (1.0 + sin(Time.get_ticks_msec() * 0.008) * 0.05)
+	_shield.scale = Vector2.ONE * (1.0 + (sin(Time.get_ticks_msec() * 0.008) * 0.05 if GameSettings.effects_enabled else 0.0))
 	(_player.get_node("Toppings") as ToastToppings).set_items(toppings)
 
 func _build_shield() -> void:
@@ -97,7 +95,7 @@ func _process(delta: float) -> void:
 		return
 	var travel := maxf(0.0, _last_altitude - mode.altitude)
 	_last_altitude = mode.altitude
-	var turbo := mode.turbo_timer > 0.0
+	var turbo := mode.turbo_timer > 0.0 and GameSettings.effects_enabled
 	var speed := 18.0 if turbo else 0.6
 	for star in _stars:
 		star.scale.y = 9.0 if turbo else 1.0
@@ -194,9 +192,10 @@ func _make_entity(kind: String, planet: bool) -> Node2D:
 	node.set_meta("kind", kind)
 	if scene == CollectibleScene:
 		var sprite := node.get_node("CollectibleSprite") as Sprite2D
-		sprite.texture = load(INGREDIENT_TEXTURES.get(kind, POWERUP_TEXTURES.get(kind, ""))) as Texture2D
+		var ingredient := kind in SpaceMode.INGREDIENTS
+		sprite.texture = Customization.icon(kind) if ingredient else load(POWERUP_TEXTURES[kind]) as Texture2D
 		var longest := maxf(sprite.texture.get_width(), sprite.texture.get_height())
-		sprite.scale = Vector2.ONE * (45.0 if INGREDIENT_TEXTURES.has(kind) else 84.0) / longest
+		sprite.scale = Vector2.ONE * (45.0 if ingredient else 84.0) / longest
 	return node
 
 func _clear_nodes(nodes: Array[Node2D]) -> void:

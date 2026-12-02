@@ -9,6 +9,16 @@ func _init() -> void:
 	var bird_event: Dictionary = mode.update(0.016, Vector2(450, 100), true)
 	assert(bird_event["bird_triggered"], "Bird should attack above the danger line")
 
+	for _i in 20:
+		mode.start()
+		mode.on_launch()
+		assert(not mode.update(0.016, Vector2(450, 200), true)["bird_triggered"], "Bird should ignore toast below the line")
+		assert(mode.update(0.016, Vector2(450, 100), true)["bird_triggered"], "Bird should always attack above the line")
+	mode.start()
+	mode.on_launch()
+	assert(mode.jumps_left == 2, "Launch should use the first of three jumps")
+	assert(mode.use_air_jump() and mode.use_air_jump() and not mode.use_air_jump(), "Only two air jumps should remain")
+
 	mode.start()
 	mode.mouse_x = RodentScript.MOUSE_REACH_X
 	var idle_event: Dictionary = mode.update(0.016, Vector2.ZERO, false)

@@ -3,6 +3,7 @@ extends Node2D
 const RECORD_PATH := "user://tost_flip_record.save"
 const MAX_LIVES := 3
 const MAX_BUTTER := 5
+const SANDWICH_PLATE_SHIFT := 40.0
 const GameHUD = preload("res://ui/hud.gd")
 const SkilledModeScript = preload("res://modes/skilled_mode.gd")
 const SandwichModeScript = preload("res://modes/sandwich_mode.gd")
@@ -11,6 +12,19 @@ const SpaceModeScript = preload("res://modes/space_mode.gd")
 const IngredientStationScript = preload("res://gameplay/ingredient_station.gd")
 const ModeSelectMenuScript = preload("res://ui/mode_select_menu.gd")
 const SkilledShopScript = preload("res://ui/skilled_shop.gd")
+const PlayerStatsScript = preload("res://gameplay/player_stats.gd")
+const StatsPanelScript = preload("res://ui/stats_panel.gd")
+const GameSettingsScript = preload("res://gameplay/game_settings.gd")
+const SettingsPanelScript = preload("res://ui/settings_panel.gd")
+const GearIcon: Texture2D = preload("res://assets/ui/gear.svg")
+const Customization = preload("res://gameplay/customization.gd")
+const CustomizePanelScript = preload("res://ui/customize_panel.gd")
+const JAR_CENTER := Vector2(1092.14, 481.81)
+const JAR_RIGHT := 1146.0
+const JAR_SCALE := 0.8872
+const SALAMI_STATION_X := 935.0
+const JAM_STATION_X := 1093.0
+const TABLE_SWAP_POSITIONS := {"butter": Vector2(-431.0, -26.47), "jam": Vector2(619.0, -79.97)}
 
 enum GameMode { CLASSIC, SKILLED, SANDWICH, RODENT, SPACE }
 enum GameState { MAIN_MENU, MODE_SELECT, COLLECTION, READY, FLYING, LANDED, RODENT_STOLEN, GAME_OVER }
@@ -57,11 +71,21 @@ var best_score := 0
 var lives := MAX_LIVES
 var butter_layers := 0
 var _start_pos := Vector2.ZERO
+var _plate_home_x := 0.0
 var _round := 0   # bekleyen restart zamanlayıcılarının eski tura ait olup olmadığını anlamak için
 
 var _best_score_label: Label
 
 var _menu_button: Button
+var _stats_button: Button
+var _stats_panel: StatsPanelScript
+var stats := PlayerStatsScript.new()
+var _settings_button: Button
+var _settings_panel: SettingsPanelScript
+var settings := GameSettingsScript.new()
+var _customize_panel: CustomizePanelScript
+var _table_swaps := {}
+var _shifted_jar: Sprite2D
 
 func _ready() -> void:
 	_load_best_score()
@@ -69,11 +93,17 @@ func _ready() -> void:
 	_best_score_label.text = str(best_score)
 	ground.add_to_group("ground")
 	plate.add_to_group("ground")
+	_plate_home_x = plate.position.x
 	# Tost tabağın ortasında, tabak yüzeyine oturarak başlar.
 	_start_pos = Vector2(plate.global_position.x, _surface_top(plate) - toast.toast_size.y * 0.5)
 	toast.landed.connect(_on_toast_landed)
 	toast.touchdown.connect(_on_toast_touchdown)
+	Customization.load_choices()
+	_create_customize_ui()
+	_create_table_swaps()
+	_create_shifted_jar()
 	_create_ingredient_stations()
+	get_viewport().size_changed.connect(_layout_sandwich)
 	rodent_visuals.call("set_active", false, rodent_mgr)
 	hud.retry_pressed.connect(_on_retry_pressed)
 	hud.menu_pressed.connect(_show_main_menu)
@@ -87,6 +117,9 @@ func _ready() -> void:
 	skilled_shop.upgraded.connect(_on_shop_upgraded)
 	skilled_shop.closed.connect(_on_shop_closed)
 	_create_menu_button()
+	stats.load_stats()
+	_create_stats_ui()
+	_setup_settings()
 	_show_main_menu()
 	_setup_menu_animations()
 	_play_menu_intro()
@@ -117,6 +150,157 @@ func _create_menu_button() -> void:
 	$CanvasLayer.add_child(_menu_button)
 	_menu_button.hide()
 
+func _create_stats_ui() -> void:
+	_stats_button = _menu_button.duplicate(0) as Button
+	_stats_button.text = "İSTATİSTİKLER"
+	_stats_button.add_theme_font_size_override("font_size", 17)
+	_stats_button.position = _menu_button.position + Vector2(0.0, 74.0)
+	_stats_button.pressed.connect(_open_stats)
+	$CanvasLayer.add_child(_stats_button)
+	_menu_button.visibility_changed.connect(func(): _stats_button.visible = _menu_button.visible)
+	_stats_panel = StatsPanelScript.new()
+	_stats_panel.closed.connect(func(): get_tree().paused = false)
+	add_child(_stats_panel)
+
+
+func _create_customize_ui() -> void:
+	var buttons := $CanvasLayer/MainMenu/MenuButtons as VBoxContainer
+	var button := buttons.get_child(0).duplicate(0) as Button
+	button.name = "CustomizeButton"
+	button.text = "KİŞİSELLEŞTİR"
+	buttons.add_child(button)
+	buttons.move_child(button, 2)
+	buttons.add_theme_constant_override("separation", 8)
+	for child in buttons.get_children():
+		(child as Button).custom_minimum_size = Vector2(360, 94)
+		(child as Button).add_theme_font_size_override("font_size", 31)
+	_customize_panel = CustomizePanelScript.new()
+	add_child(_customize_panel)
+	button.pressed.connect(_customize_panel.open_panel)
+
+
+func _create_table_swaps() -> void:
+	for category in TABLE_SWAP_POSITIONS:
+		var sprite := Sprite2D.new()
+		sprite.name = "%sSwap" % category.capitalize()
+		sprite.position = TABLE_SWAP_POSITIONS[category]
+		table_visual.add_child(sprite)
+		_table_swaps[category] = sprite
+
+
+func _apply_customization() -> void:
+	toast.butter_texture = Customization.toast_spread()
+	toast.plain_texture = Customization.toast_plain()
+	toast.butter_tint = Customization.spread_tint()
+	for category in _table_swaps:
+		var option: String = Customization.choices[category]
+		var path := "res://assets/custom/table_%s_%s.png" % [category, option]
+		_table_swaps[category].texture = null if option == Customization.DEFAULTS[category] else load(path) as Texture2D
+	_create_ingredient_stations()
+	_layout_sandwich()
+
+
+func _create_shifted_jar() -> void:
+	_shifted_jar = Sprite2D.new()
+	_shifted_jar.name = "ShiftedJar"
+	_shifted_jar.scale = Vector2.ONE * JAR_SCALE
+	_shifted_jar.visible = false
+	gameplay_area.add_child(_shifted_jar)
+	gameplay_area.move_child(_shifted_jar, ingredient_stations.get_index())
+
+
+func _layout_sandwich() -> void:
+	var view := get_viewport_rect().size
+	var visible_width := view.x / maxf(view.x / 1152.0, view.y / 648.0)
+	var inset := (1152.0 - visible_width) * 0.5
+	var shift := maxf(0.0, JAR_RIGHT - (1152.0 - inset - 4.0))
+	_shifted_jar.visible = active_mode == GameMode.SANDWICH and shift > 0.0
+	if _shifted_jar.visible:
+		_shifted_jar.texture = load("res://assets/custom/jar_%s.png" % Customization.choices["jam"]) as Texture2D
+		_shifted_jar.position = JAR_CENTER - Vector2(shift, 0.0)
+	for station in ingredient_stations.get_children():
+		if station.ingredient_id == "jam":
+			station.position.x = JAM_STATION_X - shift
+			station.set_label_x(-84.0 if shift > 0.0 else -95.0)
+		elif station.ingredient_id == "salami":
+			station.position.x = SALAMI_STATION_X - shift * 0.75
+
+
+func _setup_settings() -> void:
+	var had_file: bool = settings.load_settings()
+	GameSettingsScript.ensure_bus("Music")
+	GameSettingsScript.ensure_bus("SFX")
+	for player in [menu_music, menu_music2, menu_music3, classic_music, galactic_music]:
+		player.bus = &"Music"
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
+	fail_music.bus = &"SFX"
+	settings.apply_audio()
+	if had_file:
+		settings.apply_window()
+	_settings_button = Button.new()
+	_settings_button.theme = preload("res://ui/hud_theme.tres")
+	_settings_button.icon = GearIcon
+	_settings_button.expand_icon = true
+	_settings_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_button.focus_mode = Control.FOCUS_NONE
+	_settings_button.position = Vector2(20.0, 306.0)
+	_settings_button.size = Vector2(60.0, 60.0)
+	for style in ["normal", "hover", "pressed"]:
+		var box := _settings_button.theme.get_stylebox(style, "Button").duplicate() as StyleBox
+		box.set_content_margin_all(8.0)
+		_settings_button.add_theme_stylebox_override(style, box)
+	_settings_button.pressed.connect(_open_settings)
+	$CanvasLayer.add_child(_settings_button)
+	_menu_button.visibility_changed.connect(_update_settings_button)
+	$CanvasLayer/MainMenu.visibility_changed.connect(_update_settings_button)
+	_settings_panel = SettingsPanelScript.new()
+	_settings_panel.closed.connect(_on_settings_closed)
+	add_child(_settings_panel)
+
+
+func _update_settings_button() -> void:
+	_settings_button.visible = _menu_button.visible or $CanvasLayer/MainMenu.visible
+
+
+func _open_settings() -> void:
+	get_tree().paused = true
+	_settings_panel.open_panel(settings)
+
+
+func _on_settings_closed() -> void:
+	get_tree().paused = false
+	if _menu_button.visible:
+		_refresh_controls_hint()
+
+
+func _refresh_controls_hint() -> void:
+	var left: String = settings.binding_text("flip_left")
+	var right: String = settings.binding_text("flip_right")
+	match active_mode:
+		GameMode.CLASSIC, GameMode.SKILLED:
+			hud.set_controls_hint("%s: Fırlat / Sola döndür" % left, "%s: Sağa döndür" % right)
+		GameMode.SPACE:
+			hud.set_controls_hint("%s/%s veya oklar: Hareket" % [settings.binding_text("move_left"), settings.binding_text("move_right")], "Fare: Tostu yönlendir")
+
+
+func _shake_screen() -> void:
+	if settings.screen_shake:
+		$GameplayArea/CoverCamera.shake()
+
+
+func _open_stats() -> void:
+	stats.save_stats()
+	get_tree().paused = true
+	_stats_panel.open_panel(stats, best_score)
+
+
+func _track_stats(delta: float) -> void:
+	if state not in [GameState.READY, GameState.FLYING, GameState.LANDED, GameState.RODENT_STOLEN]:
+		return
+	stats.play_time += delta / maxf(Engine.time_scale, 0.05)
+	stats.update_record(active_mode, space_mgr.total_score if active_mode == GameMode.SPACE else score)
+
+
 func _ground_top() -> float:
 	return _surface_top(ground)
 
@@ -130,6 +314,7 @@ func _surface_top(body: StaticBody2D) -> float:
 
 
 func _process(delta: float) -> void:
+	_track_stats(delta)
 	if active_mode == GameMode.SPACE and (state == GameState.FLYING or state == GameState.LANDED):
 		_tick_space_mode(delta)
 		return
@@ -154,6 +339,8 @@ func _tick_rodent_mode(delta: float) -> void:
 		toast.set_butter_layers(0)
 		toast.freeze = true
 		state = GameState.RODENT_STOLEN
+		stats.add_landing(false)
+		_shake_screen()
 		hud.hide_sell_button()
 		hud.show_result("Kuş tostu çaldı! 0 puan", false)
 	if events["mouse_stole_butter"]:
@@ -161,11 +348,12 @@ func _tick_rodent_mode(delta: float) -> void:
 		toast.set_butter_layers(0)
 		_pending_sale_reward = 0
 		hud.hide_sell_button()
-		hud.show_result("Fare tereyağını kaçırdı!", false)
+		hud.show_result("%s çalındı!" % Customization.label("butter"), false)
 	if events["blackout_started"]:
 		hud.show_result("Hamam böceği ışığı kapattı!", false)
 	if events["bird_returned"]:
 		rodent_mgr.restore_butter()
+		rodent_mgr.jumps_left = RodentModeScript.MAX_JUMPS
 		toast.reset_to(_start_pos)
 		toast.set_butter_layers(0)
 		state = GameState.READY
@@ -176,9 +364,9 @@ func _tick_rodent_mode(delta: float) -> void:
 func _tick_space_mode(delta: float) -> void:
 	if state == GameState.FLYING:
 		var direction := 0.0
-		if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A):
+		if settings.is_held("move_left") or (Input.is_key_pressed(KEY_LEFT) and not settings.is_bound("key:%d" % KEY_LEFT)):
 			direction -= 1.0
-		if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
+		if settings.is_held("move_right") or (Input.is_key_pressed(KEY_RIGHT) and not settings.is_bound("key:%d" % KEY_RIGHT)):
 			direction += 1.0
 		var boost := 1.7 if space_mgr.turbo_timer > 0.0 else 1.0
 		var pointer := gameplay_area.get_global_mouse_position()
@@ -210,9 +398,11 @@ func _tick_space_mode(delta: float) -> void:
 				hud.show_result("Malzeme eklendi", true)
 				toast.set_space_toppings(space_mgr.stack)
 			"lost_ingredient":
+				_shake_screen()
 				hud.show_result("Asteroit çarptı! Bir malzeme düştü.", false)
 				toast.set_space_toppings(space_mgr.stack)
 			"asteroid_empty":
+				_shake_screen()
 				hud.show_result("Asteroit çarptı!", false)
 			"turbo":
 				hud.show_result("Arabalı astronot: Turbo!", true)
@@ -229,6 +419,7 @@ func _tick_space_mode(delta: float) -> void:
 		_space_landing_tween = create_tween()
 		_space_landing_tween.tween_property(toast, "position", Vector2(get_viewport_rect().size.x * 0.5, 380.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		var points := int(events["round_points"])
+		stats.add_landing(points > 0)
 		var result := "Tur +%d puan" % points if points > 0 else "Bu tur eşleşme yok: 0 puan"
 		hud.show_result(result, points > 0)
 	if events["landed_timer_finished"]:
@@ -260,9 +451,11 @@ func _handle_rodent_click(event: InputEventMouseButton) -> bool:
 		return false
 	var point := gameplay_area.get_global_mouse_position()
 	var mouse_point := Vector2(rodent_mgr.mouse_x, RodentModeScript.BUTTER_Y)
+	var offset := point - mouse_point
+	var on_mouse: bool = rodent_mgr.mouse_x > RodentModeScript.MOUSE_EXIT_X and absf(offset.x) <= 62.0 and absf(offset.y) <= 52.0
 	if rodent_mgr.butter_stolen:
-		return false
-	if rodent_mgr.mouse_scared_timer <= 0.0 and point.distance_to(mouse_point) <= 30.0:
+		return on_mouse
+	if on_mouse and rodent_mgr.mouse_scared_timer <= 0.0:
 		rodent_mgr.scare_mouse()
 		hud.show_result("Fare korktu!", true)
 		return true
@@ -270,15 +463,15 @@ func _handle_rodent_click(event: InputEventMouseButton) -> bool:
 		if state != GameState.FLYING or not toast.airborne:
 			hud.show_result("Önce tostu fırlat!", false)
 		elif butter_layers >= MAX_BUTTER:
-			hud.show_result("Maksimum tereyağı katmanı", false)
+			hud.show_result("Maksimum %s katmanı" % Customization.label("butter"), false)
 		else:
 			butter_layers += 1
 			toast.set_butter_layers(butter_layers)
 			rodent_mgr.scare_mouse(2.0)
-			hud.show_result("Tereyağı +1", true)
+			hud.show_result("%s +1" % Customization.label("butter"), true)
 			_refresh_hud()
 		return true
-	return false
+	return on_mouse
 
 
 func _handle_space_input(event: InputEvent) -> void:
@@ -317,7 +510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 	# 1. Hava Takviyesi Kontrolü (Space tuşu - Yalnızca Usta Şef Modunda havada iken)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+	if settings.matches(event, "air_boost"):
 		if active_mode == GameMode.SKILLED and state == GameState.FLYING and toast.airborne:
 			if remaining_air_boosts > 0:
 				remaining_air_boosts -= 1
@@ -326,12 +519,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	# 2. Fare Tıklama Kontrolleri (Klasik ve Usta Şef için ortak)
-	if not (event is InputEventMouseButton and event.pressed):
+	var flip_left: bool = settings.matches(event, "flip_left")
+	var flip_right: bool = settings.matches(event, "flip_right")
+	if not (flip_left or flip_right):
 		return
-	var btn := (event as InputEventMouseButton).button_index
 	match state:
 		GameState.READY:
-			if btn == MOUSE_BUTTON_LEFT:
+			if flip_left:
 				toast.launch()
 				state = GameState.FLYING
 				if active_mode == GameMode.RODENT:
@@ -340,13 +534,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameState.FLYING:
 			if not toast.airborne:
 				return  # yere değdi, kontrol kilitli
-			if btn == MOUSE_BUTTON_LEFT:
+			if flip_left and active_mode == GameMode.RODENT:
+				_rodent_air_jump()
+			elif flip_left:
 				toast.spin(-1)
-			elif btn == MOUSE_BUTTON_RIGHT:
+			elif flip_right:
 				toast.spin(1)
 		GameState.LANDED:
 			# Usta Şef modunda oyuncu tostu satmadan yeni tur için sol tıkla doğrudan fırlatabilir!
-			if active_mode == GameMode.SKILLED and btn == MOUSE_BUTTON_LEFT and lives > 0:
+			if active_mode == GameMode.SKILLED and flip_left and lives > 0:
 				_round += 1
 				_pending_sale_reward = 0
 				hud.hide_sell_button()
@@ -357,8 +553,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				state = GameState.FLYING
 				remaining_air_boosts = skilled_mgr.get_max_air_boosts()
 				hud.set_air_boost_display(remaining_air_boosts, skilled_mgr.get_max_air_boosts())
-			elif active_mode == GameMode.RODENT and btn == MOUSE_BUTTON_LEFT:
+			elif active_mode == GameMode.RODENT and flip_left:
 				_start_rodent_round()
+
+
+func _rodent_air_jump() -> void:
+	if rodent_mgr.use_air_jump():
+		toast.air_jump()
+		_refresh_hud()
+	else:
+		hud.show_result("%d zıplama hakkı bitti!" % RodentModeScript.MAX_JUMPS, false)
 
 
 func _start_rodent_round() -> void:
@@ -388,13 +592,15 @@ func _on_toast_landed(butter_down: bool) -> void:
 		_finish_rodent_round(butter_down)
 		return
 
+	stats.add_landing(not butter_down)
 	if butter_down:
+		_shake_screen()
 		# Tereyağlı yüz yere geldi: 1 hava hakkı gider, tereyağı katmanları sıfırlanır.
 		lives = maxi(0, lives - 1)
 		butter_layers = 0
 		_pending_sale_reward = 0
 		hud.hide_sell_button()
-		hud.show_result("Tereyağı yere yapıştı! -1 hak", false)
+		hud.show_result("%s yere yapıştı! -1 hak" % Customization.label("butter"), false)
 
 	else:
 		# Başarılı iniş
@@ -440,13 +646,16 @@ func _on_toast_landed(butter_down: bool) -> void:
 
 func _finish_rodent_round(butter_down: bool) -> void:
 	var stolen: bool = rodent_mgr.butter_stolen
+	stats.add_landing(not stolen and not butter_down)
+	if butter_down:
+		_shake_screen()
 	rodent_mgr.restore_butter()
 	if stolen:
 		butter_layers = 0
 		toast.set_butter_layers(0)
 		_pending_sale_reward = 0
 		hud.hide_sell_button()
-		hud.show_result("Fare tereyağını çaldı! Bu el 0 puan", false)
+		hud.show_result("%s çalındı! Bu el 0 puan" % Customization.label("butter"), false)
 	elif butter_down:
 		butter_layers = 0
 		toast.set_butter_layers(0)
@@ -466,6 +675,8 @@ func _finish_rodent_round(butter_down: bool) -> void:
 
 
 func _bounce_plate_if_hit() -> void:
+	if not GameSettingsScript.effects_enabled:
+		return
 	var sprite := plate.get_node("Sprite2D") as Sprite2D
 	var shape := (plate.get_node("CollisionShape2D") as CollisionShape2D).shape as RectangleShape2D
 	if absf(toast.global_position.x - plate.global_position.x) > shape.size.x * 0.5 + 40.0:
@@ -478,7 +689,9 @@ func _bounce_plate_if_hit() -> void:
 
 func _refresh_hud() -> void:
 	hud.set_score(score)
-	if active_mode != GameMode.RODENT and active_mode != GameMode.SPACE:
+	if active_mode == GameMode.RODENT:
+		hud.set_jumps(rodent_mgr.jumps_left, RodentModeScript.MAX_JUMPS)
+	elif active_mode != GameMode.SPACE:
 		hud.set_lives(lives, MAX_LIVES)
 	hud.set_butter(butter_layers, _max_butter_layers())
 	if active_mode == GameMode.SKILLED:
@@ -637,7 +850,10 @@ func start_game(mode: GameMode) -> void:
 	toast.set_butter_layers(0)
 
 	sandwich_mgr.restore_time_scale()
+	_apply_customization()
 	toast.topping_mode = mode == GameMode.SANDWICH
+	plate.position.x = _plate_home_x + (SANDWICH_PLATE_SHIFT if mode == GameMode.SANDWICH else 0.0)
+	_start_pos.x = plate.global_position.x
 	ingredient_stations.hide()
 	hud.set_sandwich_ui_visible(false)
 	hud.set_rodent_ui_visible(false)
@@ -684,8 +900,10 @@ func start_game(mode: GameMode) -> void:
 		toast.set_torque_resistance(1.0)
 		score = space_mgr.total_score
 		_start_space_run()
+		_refresh_controls_hint()
 		return
 
+	_refresh_controls_hint()
 	_restart()
 
 
@@ -710,6 +928,7 @@ func _restart() -> void:
 	_round += 1
 	toast.reset_to(_start_pos)
 	toast.set_butter_layers(butter_layers)
+	rodent_mgr.jumps_left = RodentModeScript.MAX_JUMPS
 	state = GameState.READY
 	hud.hide_result()
 	if active_mode == GameMode.SKILLED:
@@ -746,6 +965,7 @@ func _on_back_button_pressed() -> void:
 
 # ANA MENU
 func _show_main_menu() -> void:
+	stats.save_stats()
 	_round += 1
 	_apply_rodent_environment(false)
 	if _space_landing_tween != null and _space_landing_tween.is_valid():
@@ -868,35 +1088,41 @@ func _play_menu_intro() -> void:
 
 func _exit_tree() -> void:
 	sandwich_mgr.restore_time_scale()
+	stats.save_stats()
 
 
 # --- SANDVİÇ USTASI ----------------------------------------------------------
 
 func _create_ingredient_stations() -> void:
 	var specs := [
-		{"id": "lettuce", "name": "Marul", "pos": Vector2(198, 302)},
-		{"id": "butter", "name": "Tereyağı", "pos": Vector2(352, 312)},
-		{"id": "salami", "name": "Salam", "pos": Vector2(508, 306)},
-		{"id": "jam", "name": "Reçel", "pos": Vector2(352, 230)},
+		{"id": "butter", "pos": Vector2(216, 538)},
+		{"id": "lettuce", "pos": Vector2(345, 516)},
+		{"id": "salami", "pos": Vector2(935, 516)},
+		{"id": "jam", "pos": Vector2(1093, 490)},
 	]
+	for old in ingredient_stations.get_children():
+		ingredient_stations.remove_child(old)
+		old.queue_free()
 	for spec in specs:
 		var station: IngredientStation = IngredientStationScript.new()
 		station.ingredient_id = spec["id"]
-		station.display_name = spec["name"]
+		station.display_name = Customization.label(spec["id"])
 		station.position = spec["pos"]
 		ingredient_stations.add_child(station)
 
 
 func _handle_sandwich_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed):
+	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	var key_left: bool = event is InputEventKey and settings.matches(event, "flip_left")
+	var key_right: bool = event is InputEventKey and settings.matches(event, "flip_right")
+	if not (click or key_left or key_right):
 		return
-	if (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT:
-		return
-	var world_mouse := gameplay_area.get_global_mouse_position()
-	for child in ingredient_stations.get_children():
-		if child is IngredientStation and world_mouse.distance_to(child.global_position) <= 56.0:
-			_on_ingredient_pressed(child.ingredient_id)
-			return
+	if click:
+		var world_mouse := gameplay_area.get_global_mouse_position()
+		for child in ingredient_stations.get_children():
+			if child is IngredientStation and world_mouse.distance_to(child.global_position) <= 56.0:
+				_on_ingredient_pressed(child.ingredient_id)
+				return
 
 	match state:
 		GameState.READY:
@@ -906,7 +1132,10 @@ func _handle_sandwich_input(event: InputEvent) -> void:
 				return
 			if sandwich_mgr.use_control():
 				var mid := get_viewport().get_visible_rect().size.x * 0.5
-				toast.spin(-1 if event.position.x < mid else 1)
+				var direction := -1 if key_left else 1
+				if click:
+					direction = -1 if (event as InputEventMouseButton).position.x < mid else 1
+				toast.spin(direction)
 				_refresh_sandwich_hud()
 			else:
 				hud.show_result("3 hak bitti!", false)
@@ -930,22 +1159,25 @@ func _on_ingredient_pressed(ingredient_id: String) -> void:
 	var result := sandwich_mgr.try_collect(ingredient_id, toast.airborne)
 	match result:
 		"ok":
-			var label: String = SandwichModeScript.LABELS[ingredient_id]
+			var label: String = Customization.label(ingredient_id)
 			toast.set_toppings(sandwich_mgr.stack)
 			if sandwich_mgr.is_order_filled():
 				hud.show_result("Sırt üstü indir!", true)
 			else:
 				hud.show_result("+ %s" % label, true)
 			_refresh_sandwich_hud()
-		"not_in_order":
-			hud.show_result("Siparişte yok!", false)
-		"enough":
-			hud.show_result("Yeterince var!", false)
+		"not_in_order", "enough":
+			toast.set_toppings(sandwich_mgr.stack)
+			hud.show_result("Yanlış malzeme! Puan yok", false)
+			_refresh_sandwich_hud()
 
 
 func _finish_sandwich_round(correct_face: bool) -> void:
 	sandwich_mgr.restore_time_scale()
 	var result: Dictionary = sandwich_mgr.evaluate_landing(correct_face)
+	stats.add_landing(result["success"])
+	if not result["success"]:
+		_shake_screen()
 	if result["success"]:
 		score += int(result["points"])
 		if score > best_score:

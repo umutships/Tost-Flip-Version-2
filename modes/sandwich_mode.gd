@@ -4,12 +4,7 @@ extends RefCounted
 ## Tost fiziğini değiştirmez; zaman ölçeğini yalnızca bu mod uçuşunda uygular.
 
 const INGREDIENTS: Array[String] = ["butter", "salami", "lettuce", "jam"]
-const LABELS := {
-	"butter": "Tereyağı",
-	"salami": "Salam",
-	"lettuce": "Marul",
-	"jam": "Reçel",
-}
+const Customization = preload("res://gameplay/customization.gd")
 const MAX_CLICKS := 3
 const SLOW_MO_SCALE := 0.18
 const SUCCESS_SCORE := 100
@@ -64,14 +59,13 @@ func try_collect(ingredient_id: String, airborne: bool) -> String:
 		return "grounded"
 	if not INGREDIENTS.has(ingredient_id):
 		return "unknown"
+	var result := "ok"
 	if remaining_needed(ingredient_id) <= 0:
-		if int(order.get(ingredient_id, 0)) <= 0:
-			return "not_in_order"
-		return "enough"
+		result = "enough" if int(order.get(ingredient_id, 0)) > 0 else "not_in_order"
 	stack.append(ingredient_id)
 	if stack.size() >= total_target:
 		restore_time_scale()
-	return "ok"
+	return result
 
 
 func use_control() -> bool:
@@ -129,5 +123,5 @@ func order_lines() -> PackedStringArray:
 		if need <= 0:
 			continue
 		var have := count_of(key)
-		lines.append("%s %d / %d" % [LABELS[key], have, need])
+		lines.append("%s %d / %d" % [Customization.label(key), have, need])
 	return lines

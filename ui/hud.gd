@@ -3,6 +3,8 @@ class_name GameHUD
 ## Oynanış HUD'u. Görsel yerleşim hud.tscn'de; bu script yalnızca değerleri günceller.
 ## GameManager (node_2d.gd) set_* fonksiyonlarını çağırır, HUD oyun mantığı içermez.
 
+const Customization = preload("res://gameplay/customization.gd")
+
 signal retry_pressed
 signal menu_pressed
 signal shop_pressed
@@ -94,7 +96,7 @@ func set_sandwich_ui_visible(is_sandwich: bool) -> void:
 	_balance_panel.visible = not is_sandwich
 	if is_sandwich:
 		set_skilled_ui_visible(false)
-		set_controls_hint("Sol tık: Fırlat / 3 hak yön ver", "İstasyon: Malzeme ekle")
+		set_controls_hint("Sol tık: Fırlat / 3 hak yön ver", "Masadaki malzemeye tıkla")
 	else:
 		_balance_panel.visible = true
 		set_controls_hint("Sol tık: Fırlat / Sola döndür", "Sağ tık: Sağa döndür")
@@ -103,11 +105,11 @@ func set_sandwich_ui_visible(is_sandwich: bool) -> void:
 func set_rodent_ui_visible(is_rodent: bool) -> void:
 	_sandwich_hud.visible = false
 	_butter_panel.visible = true
-	_lives_panel.visible = not is_rodent
+	_lives_panel.visible = true
 	_balance_panel.visible = not is_rodent
 	if is_rodent:
 		set_skilled_ui_visible(false)
-		set_controls_hint("Sol tık: Fırlat / Fareyi korkut", "Tereyağı tabağına tıkla")
+		set_controls_hint("Sol tık: Fırlat / Zıplat / Fareyi korkut", "%s tabağına tıkla" % Customization.label("butter"))
 
 
 func set_space_ui_visible(is_space: bool) -> void:
@@ -162,6 +164,8 @@ func set_air_boost_display(current: int, maximum: int) -> void:
 
 # --- TEREYAĞI ---------------------------------------------------------------
 func set_butter(current: int, maximum: int) -> void:
+	var title: String = Customization.label("butter").replace("i", "İ").to_upper()
+	(_butter_panel.get_node("VBox/Title") as Label).text = "%s (MAKS %d)" % [title, maximum]
 	var gained := _butter >= 0 and current > _butter
 	_butter = current
 	_butter_count.text = "%d / %d Katman" % [current, maximum]
@@ -175,6 +179,11 @@ func set_butter(current: int, maximum: int) -> void:
 
 
 # --- CAN (HAVA HAK) ---------------------------------------------------------
+func set_jumps(current: int, maximum: int) -> void:
+	set_lives(current, maximum)
+	_lives_label.text = "ZIPLAMA: %d / %d" % [current, maximum]
+
+
 func set_lives(current: int, maximum: int) -> void:
 	var lost := _lives >= 0 and current < _lives
 	_lives = current
