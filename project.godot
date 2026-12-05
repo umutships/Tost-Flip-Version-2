@@ -20,6 +20,10 @@ config/icon="res://icon.svg"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[autoload]
+
+ToastManager="*res://gameplay/toast_manager.gd"
+
 [dotnet]
 
 project/assembly_name="Tost-Flip"
