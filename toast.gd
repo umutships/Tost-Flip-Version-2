@@ -47,6 +47,10 @@ var _space_toppings: Node2D
 var topping_mode := false
 var _toppings: ToastToppings
 
+# Tost çeşidi (Tereyağlı, Reçelli, Sucuklu, Bomba)
+var toast_type: ToastData
+var _spin_mult := 1.0
+
 
 func _ready() -> void:
 	if butter_texture == null:
@@ -81,6 +85,23 @@ func _ready() -> void:
 	_toppings.scale = Vector2.ONE / _base_scale.x
 	_sprite.add_child(_toppings)
 	reset_to(global_position)
+
+
+## Seçilen tost çeşidini uygular. Dönüş hızı çarpanı her fırlatmada (launch) yeniden hesaplanır.
+func set_toast_type(t: ToastData) -> void:
+	toast_type = t
+	_roll_spin_mult()
+
+
+func _roll_spin_mult() -> void:
+	if toast_type == null:
+		_spin_mult = 1.0
+	else:
+		_spin_mult = toast_type.get_spin_multiplier()
+
+
+func _max_spin() -> float:
+	return max_spin * _spin_mult
 
 
 func reset_to(pos: Vector2) -> void:
@@ -133,11 +154,12 @@ func set_space_toppings(items: Array[String]) -> void:
 
 
 func launch() -> void:
+	_roll_spin_mult()   # Bomba Tost her fırlatmada farklı hız alır
 	freeze = false
 	airborne = true
 	_grace = 0.2
 	linear_velocity = Vector2(0, -launch_speed)
-	angular_velocity = launch_spin * (1.0 if randf() > 0.5 else -1.0)
+	angular_velocity = launch_spin * _spin_mult * (1.0 if randf() > 0.5 else -1.0)
 
 
 func air_jump() -> void:
@@ -145,13 +167,13 @@ func air_jump() -> void:
 		return
 	linear_velocity.y = -bounce_speed
 	var direction := 1.0 if angular_velocity >= 0.0 else -1.0
-	angular_velocity = direction * clampf(maxf(absf(angular_velocity), launch_spin * 1.12), 0.0, max_spin)
+	angular_velocity = direction * clampf(maxf(absf(angular_velocity), launch_spin * _spin_mult * 1.12), 0.0, _max_spin())
 
 
 func spin(dir: int) -> void:
 	if not airborne:
 		return
-	angular_velocity = clampf(angular_velocity + dir * spin_step, -max_spin, max_spin)
+	angular_velocity = clampf(angular_velocity + dir * spin_step * _spin_mult, -_max_spin(), _max_spin())
 
 
 ## Usta Şef Modu: Space tuşu ile havada ekstra yukarı ivme ve hafif dönüş dengeleme sağlar.
@@ -186,7 +208,7 @@ func set_butter_layers(n: int) -> void:
 func get_balance() -> float:
 	if not airborne:
 		return 0.0
-	return clampf(angular_velocity / max_spin, -1.0, 1.0)
+	return clampf(angular_velocity / _max_spin(), -1.0, 1.0)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
@@ -196,7 +218,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 	# tostu o yöne doğru çeker → katman arttıkça tost tereyağlı yüzüne düşmeye meyilli.
 	var rot := state.transform.get_rotation()
 	var pull := butter_pull_per_layer * butter_layers * sin(rot) * torque_resistance
-	state.angular_velocity = clampf(state.angular_velocity + pull * state.step, -max_spin, max_spin)
+	state.angular_velocity = clampf(state.angular_velocity + pull * state.step, -_max_spin(), _max_spin())
 
 
 func _process(_delta: float) -> void:
@@ -229,7 +251,7 @@ func _on_body_entered(body: Node) -> void:
 	touchdown.emit()
 	# Tereyağlı yüz yerel "yukarı" (0,-1). cos(açı) < 0 ise aşağı bakıyor.
 	# Kenarda ilk temas anındaki belirsizliği azaltmak için dönüşü biraz ileri tahmin et.
-	var predicted := rotation + clampf(angular_velocity, -max_spin, max_spin) * lean_time
+	var predicted := rotation + clampf(angular_velocity, -_max_spin(), _max_spin()) * lean_time
 	var butter_down := cos(predicted) < 0.0
 	call_deferred("_lay_down", butter_down)   # fizik callback'inde freeze etme
 

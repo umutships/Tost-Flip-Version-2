@@ -87,8 +87,12 @@ var _customize_panel: CustomizePanelScript
 var _table_swaps := {}
 var _shifted_jar: Sprite2D
 
+
 func _ready() -> void:
 	_load_best_score()
+	# Mevcut rekora göre tostların kilidini aç (sinyali bağlamadan önce, açılışta mesaj çıkmasın)
+	ToastManager.report_score(best_score)
+	ToastManager.toast_unlocked.connect(_on_toast_unlocked)
 	_best_score_label = $CanvasLayer/MainMenu/BestScoreDisplay/BestScoreValue
 	_best_score_label.text = str(best_score)
 	ground.add_to_group("ground")
@@ -100,6 +104,8 @@ func _ready() -> void:
 	toast.touchdown.connect(_on_toast_touchdown)
 	Customization.load_choices()
 	_create_customize_ui()
+	_setup_collection_cards()
+	_refresh_collection()
 	_create_table_swaps()
 	_create_shifted_jar()
 	_create_ingredient_stations()
@@ -127,6 +133,160 @@ func _ready() -> void:
 	menu_music2.finished.connect(_on_menu_music_finished)
 	menu_music3.finished.connect(_on_menu_music_finished)
 
+
+# --- TOST ÇEŞİTLERİ (KOLEKSİYON) ---------------------------------------------
+
+## Koleksiyon ekranındaki bir karta basılınca bu fonksiyonu çağır: select_toast("receli")
+func select_toast(id: String) -> void:
+	if not ToastManager.is_unlocked(id):
+		return
+	ToastManager.select(id)
+	_apply_toast_type()
+	_refresh_collection()
+
+
+## Seçili tost çeşidini oyundaki tosta uygular: dönüş hızı ve üst yüz görseli.
+func _apply_toast_type() -> void:
+	var t := ToastManager.get_selected()
+	toast.set_toast_type(t)
+	if t.id != "tereyagli" and t.art_path != "":
+		toast.butter_texture = load(t.art_path) as Texture2D
+
+
+func _report_toast_score() -> void:
+	ToastManager.report_score(score)
+
+
+func _on_toast_unlocked(id: String) -> void:
+	var t := ToastManager.get_toast(id)
+	hud.show_result("Yeni tost açıldı: %s!" % t.display_name, true)
+	if state == GameState.COLLECTION:
+		_refresh_collection()
+
+
+const CARD_IDS := {
+	"ButterCard": "tereyagli",
+	"JamCard": "receli",
+	"SausageCard": "sucuklu",
+	"BombCard": "bomba",
+}
+const LOCKED_ART_PATH := "res://assets/collection_ui/locked_toast.png"
+const CARD_BROWN := Color(0.46666667, 0.2627451, 0.13333333, 1)
+const CARD_DARK := Color(0.34509805, 0.19215687, 0.11764706, 1)
+
+
+## Koleksiyon kartlarına tıklama alanı ve "SEÇİLİ" rozeti ekler (bir kez çağrılır).
+func _setup_collection_cards() -> void:
+	var container := get_node_or_null("CanvasLayer/CollectionMenu/CardsContainer")
+	if container == null:
+		push_warning("CardsContainer bulunamadı, koleksiyon kartları bağlanamadı.")
+		return
+	for card_name in CARD_IDS:
+		var card := container.get_node_or_null(card_name) as Control
+		if card == null:
+			continue
+		var id: String = CARD_IDS[card_name]
+		card.pivot_offset = card.custom_minimum_size / 2.0
+
+		var badge := Label.new()
+		badge.name = "SelectedBadge"
+		badge.text = "SEÇİLİ"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_font_size_override("font_size", 11)
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.36, 0.58, 0.25, 1)
+		box.set_corner_radius_all(8)
+		box.border_color = Color(0.2, 0.36, 0.13, 1)
+		box.set_border_width_all(2)
+		badge.add_theme_stylebox_override("normal", box)
+		badge.position = Vector2(64.0, 12.0)
+		badge.size = Vector2(80.0, 20.0)
+		badge.visible = false
+		card.add_child(badge)
+
+		var select_button := Button.new()
+		select_button.name = "SelectButton"
+		select_button.flat = true
+		select_button.focus_mode = Control.FOCUS_NONE
+		select_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		select_button.set_anchors_preset(Control.PRESET_FULL_RECT)
+		select_button.pressed.connect(select_toast.bind(id))
+		select_button.mouse_entered.connect(_animate_card.bind(card, 1.04))
+		select_button.mouse_exited.connect(_animate_card.bind(card, 1.0))
+		card.add_child(select_button)
+
+
+func _animate_card(card: Control, target_scale: float) -> void:
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_BACK)
+	tween.set_ease(Tween.EASE_OUT)
+	tween.tween_property(card, "scale", Vector2(target_scale, target_scale), 0.15)
+
+
+func _card_label(card: Control, label_name: String, font_size: int, color: Color) -> Label:
+	var label := card.get_node_or_null(label_name) as Label
+	if label == null:
+		label = Label.new()
+		label.name = label_name
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.add_child(label)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_constant_override("line_spacing", -3)
+	return label
+
+
+func _place(control: Control, top: float, bottom: float) -> void:
+	control.position = Vector2(8.0, top)
+	control.size = Vector2(192.0, bottom - top)
+
+
+## Koleksiyon kartlarını (kilit, görsel, açıklama, seçili rozeti) günceller.
+func _refresh_collection() -> void:
+	var container := get_node_or_null("CanvasLayer/CollectionMenu/CardsContainer")
+	if container == null:
+		return
+	for card_name in CARD_IDS:
+		var card := container.get_node_or_null(card_name) as Control
+		if card == null:
+			continue
+		var t := ToastManager.get_toast(CARD_IDS[card_name])
+		var open := ToastManager.is_unlocked(t.id)
+
+		var art := card.get_node("ToastArt") as TextureRect
+		art.texture = load(t.art_path if open else LOCKED_ART_PATH) as Texture2D
+
+		var title := card.get_node("CardName") as Label
+		title.text = t.display_name
+		_place(title, 192.0, 216.0)
+
+		var info := _card_label(card, "CardInfo", 12, CARD_BROWN)
+		var goal := _card_label(card, "UnlockGoal", 12, CARD_BROWN)
+		var detail := _card_label(card, "CardDetail", 11, CARD_BROWN)
+
+		info.text = t.info
+		goal.text = "%d puana ulaşarak\nkilidini aç!" % t.unlock_score
+		detail.text = t.detail
+		info.visible = open
+		goal.visible = not open
+		_place(info, 216.0, 232.0)
+		_place(goal, 220.0, 252.0)
+		if open:
+			_place(detail, 232.0, 270.0)
+		else:
+			_place(detail, 252.0, 270.0)
+
+		var badge := card.get_node_or_null("SelectedBadge") as Label
+		if badge != null:
+			badge.visible = open and ToastManager.selected_id == t.id
+
+
 func _create_menu_button() -> void:
 	# OYNA butonunu (MenuButtons'un ilk çocuğu) şablon olarak kopyala
 	var source := $CanvasLayer/MainMenu/MenuButtons.get_child(0) as BaseButton
@@ -149,6 +309,7 @@ func _create_menu_button() -> void:
 	_menu_button.pressed.connect(_show_main_menu)
 	$CanvasLayer.add_child(_menu_button)
 	_menu_button.hide()
+
 
 func _create_stats_ui() -> void:
 	_stats_button = _menu_button.duplicate(0) as Button
@@ -617,6 +778,7 @@ func _on_toast_landed(butter_down: bool) -> void:
 				_best_score_label.text = str(best_score)
 
 		hud.show_result("KAZANDIN! +%d puan" % gained, true)
+		_report_toast_score()
 
 		# Usta Şef Modunda satış opsiyonu sunulur
 		if active_mode == GameMode.SKILLED:
@@ -667,6 +829,7 @@ func _finish_rodent_round(butter_down: bool) -> void:
 			var gained: int = rodent_mgr.record_plain_landing()
 			score = rodent_mgr.score
 			hud.show_result("Sade iniş +%d" % gained, true)
+			_report_toast_score()
 		else:
 			_pending_sale_reward = butter_layers * 45 + butter_layers * (butter_layers - 1) * 20
 			hud.show_result("İniş başarılı. Tostu sat veya yeni tur başlat.", true)
@@ -745,6 +908,7 @@ func _on_sell_pressed() -> void:
 		rodent_mgr.record_buttered_sale(butter_layers)
 		score = rodent_mgr.score
 		hud.show_result("Tost satıldı! +%d puan" % amount, true)
+		_report_toast_score()
 		hud.hide_sell_button()
 		butter_layers = 0
 		toast.set_butter_layers(0)
@@ -851,6 +1015,7 @@ func start_game(mode: GameMode) -> void:
 
 	sandwich_mgr.restore_time_scale()
 	_apply_customization()
+	_apply_toast_type()   # koleksiyondan seçilen tost çeşidi (hız + görünüm)
 	toast.topping_mode = mode == GameMode.SANDWICH
 	plate.position.x = _plate_home_x + (SANDWICH_PLATE_SHIFT if mode == GameMode.SANDWICH else 0.0)
 	_start_pos.x = plate.global_position.x
@@ -951,6 +1116,7 @@ func _on_collection_button_pressed() -> void:
 	$CanvasLayer/MainMenu.hide()
 	$CanvasLayer/CollectionMenu.show()
 	state = GameState.COLLECTION
+	_refresh_collection()
 
 
 # CIKIS BUTONU
@@ -992,7 +1158,7 @@ func _show_main_menu() -> void:
 	$CanvasLayer/MainMenu.show()
 
 	state = GameState.MAIN_MENU
-	
+
 	stop_all_music()
 	play_random_menu_music()
 
@@ -1186,6 +1352,7 @@ func _finish_sandwich_round(correct_face: bool) -> void:
 			if _best_score_label != null:
 				_best_score_label.text = str(best_score)
 		hud.show_result("HARİKA SANDVİÇ! +%d" % int(result["points"]), true)
+		_report_toast_score()
 	elif result["reason"] == "wrong_face":
 		hud.show_result("Ters düştü! 0 puan", false)
 	else:
@@ -1208,6 +1375,10 @@ func _refresh_sandwich_hud() -> void:
 		sandwich_mgr.total_target
 	)
 	hud.set_sandwich_clicks(sandwich_mgr.clicks_left, sandwich_mgr.MAX_CLICKS)
+
+
+# --- MÜZİK -------------------------------------------------------------------
+
 func stop_all_music() -> void:
 	menu_music.stop()
 	menu_music2.stop()
@@ -1215,6 +1386,8 @@ func stop_all_music() -> void:
 
 	classic_music.stop()
 	galactic_music.stop()
+
+
 func play_random_menu_music() -> void:
 	var tracks = [
 		menu_music,
@@ -1224,6 +1397,8 @@ func play_random_menu_music() -> void:
 
 	var selected = tracks.pick_random()
 	selected.play()
+
+
 func _on_menu_music_finished() -> void:
 	if state == GameState.MAIN_MENU:
 		play_random_menu_music()
